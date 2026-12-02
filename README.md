@@ -10,7 +10,7 @@ The library is stored under the user's macOS Application Support directory in `K
 
 ## FS-6
 
-On Katana-50 MkII the two FS-6 switches select Bank A/B and CH1/CH2. To use both, connect a 1/4-inch stereo TRS cable from the FS-6 A+B jack to the amp's foot control jack; use a battery and latch mode. A mono cable from the FS-6 A jack gives one switch signal only. The functions are fixed by the amp, so this app does not offer button remapping.
+On Katana-50 MkII FS-6 switch A selects Bank A/B and switch B selects CH1/CH2. To use both, connect a 1/4-inch stereo TRS cable from the FS-6 A+B jack to the amp's foot control jack; use a battery and latch mode. A mono cable from the FS-6 A jack gives one switch signal only. The functions are fixed by the amp, so this app does not offer button remapping.
 
 ## Current compatibility limit
 

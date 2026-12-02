@@ -109,7 +109,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(item.title).font(.largeTitle.bold())
             Text(item.detail).foregroundStyle(.secondary)
-            Text("Official BOSS Tone Central collection for Katana MkII. Open it to hear examples and see the listed tones. Bring any .tsl you download back here with Import.")
+            Text("Official BOSS Tone Central collection for Katana MkII. Open it to hear examples and see the listed tones. BOSS Tone Studio handles downloads; after its connection works, export the liveset as .tsl and import it here.")
             Button("Open at BOSS Tone Central") { NSWorkspace.shared.open(item.url) }
                 .buttonStyle(.borderedProminent)
             Text("These links are a sound catalogue. The preset files are not bundled in this app.")
@@ -129,7 +129,7 @@ struct ContentView: View {
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
-            Text("FS-6: a stereo TRS cable from A+B to the amp lets the two switches select bank and channel. Your mono cable in A carries only one switch. These switch functions are fixed on Katana-50 MkII.")
+            Text("FS-6: use a stereo TRS cable from A+B to the amp. Switch A selects Bank A/B; switch B selects CH1/CH2. Your mono cable in A carries only one switch. These functions are fixed on Katana-50 MkII.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
