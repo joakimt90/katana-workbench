@@ -18,4 +18,23 @@ On this Mac, BOSS Tone Studio currently reports “WRONG DEVICE” and USB audio
 
 Sources: [BOSS Tone Exchange MkII](https://bosstoneexchange.com/gear/katana_mk2/), [BOSS Tone Central MkII](https://bosstonecentral.com/liveset/category/katana_mk2/), [FS-6 support](https://support.roland.com/hc/en-us/articles/14473906969755-KATANA-50-MkII-Which-BOSS-foot-switches-can-I-use), [BOSS macOS compatibility](https://www.boss.info/global/support/support_news/25090811m1/).
 
-The importer reads the MkII liveset structure documented by the MIT-licensed [ToneAI Katana project](https://github.com/cordfuse/toneai-katana-web/blob/main/nodejs/lib/patch/tsl.ts). A real user-exported liveset has not yet been available for acceptance testing on this Mac.
+The importer reads the MkII liveset structure documented by the MIT-licensed [ToneAI Katana project](https://github.com/cordfuse/toneai-katana-web/blob/main/nodejs/lib/patch/tsl.ts). Five downloaded MkII livesets (26 tones) were imported on this Mac on 3 December 2026; their stored bytes and parsed names were checked against the downloads. Other device families are rejected before parsing.
+
+
+## Local downloaded presets and acceptance status
+
+`local-presets/` is a private, Git-ignored project copy of nine downloaded files, with source paths and SHA-256 checksums in `manifest.json`. Downloads remain unchanged. `mk2/` contains High Gain Tones (8), Modern Metal (6), Orange Amps (8), BLACK METAL!! (3), and Growling riff (1). All five are imported into this Mac's Workbench library and persist in Application Support. These are local user data, not bundled defaults for other users.
+
+`other-devices/` preserves Gojira, LTD EC-1000, and Metal Zone (all declare KATANA Gen3), plus Metal Collection 1 (declares GT). They are not MkII presets and were not imported or converted.
+
+| Acceptance requirement | Verified state |
+|---|---|
+| Build and automated library tests | PASS, including rejection of Gen3 and GT files |
+| Local compatible preset content | PASS: five livesets, 26 parsed tones, original bytes preserved |
+| Search, favorites, library navigation | PASS from prior runtime checks; imported tone names also inspected |
+| Preloaded in BOSS Tone Studio | BLOCKED: Import From opens; File icon and label do not open a chooser on this Mac |
+| Load a preset into the amp and hear it | NOT VERIFIED; Workbench has no USB transfer implementation |
+| Verified samples for individual tones | MISSING; current recordings attach to catalogue livesets, and no verified preset recordings are bundled |
+| Broad fuzz/distortion library ready to play | PARTIAL: catalogue links exist; downloaded compatible content covers only five livesets and has not been auditioned |
+
+The current app is a working local library, not a completed preset-to-amp worksuite. Next acceptance work should establish Tone Studio import/amp transfer, then audition the local tones and attach recordings to individual tones. Passing unit tests does not establish those user workflows.

@@ -25,6 +25,18 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), bytes)
     }
 
+    func testRejectsOtherDevicesBeforeReadingTheirPatchFormat() throws {
+        for device in ["KATANA Gen3", "GT"] {
+            let bytes = try JSONSerialization.data(withJSONObject: ["device": device, "data": [["paramSet": ["PATCH%COM": ["41"]]]]])
+            XCTAssertThrowsError(try TSLInspector.inspect(bytes)) { error in
+                guard case TSLInspectionError.unsupportedDevice(let actual) = error else {
+                    return XCTFail("Expected unsupported device, received \(error)")
+                }
+                XCTAssertEqual(actual, device)
+            }
+        }
+    }
+
     func testRejectsMalformedFile() throws {
         XCTAssertThrowsError(try TSLInspector.inspect(Data("{}".utf8)))
     }

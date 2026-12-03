@@ -3,11 +3,13 @@ import Foundation
 enum TSLInspectionError: LocalizedError {
     case invalidFormat
     case missingTones
+    case unsupportedDevice(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidFormat: "This is not a readable BOSS .tsl liveset."
         case .missingTones: "This liveset contains no named tones."
+        case .unsupportedDevice(let device): "This liveset targets \(device). Import a KATANA MkII liveset for your amp."
         }
     }
 }
@@ -20,9 +22,11 @@ struct TSLInspection {
 enum TSLInspector {
     static func inspect(_ bytes: Data) throws -> TSLInspection {
         guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-              let data = root["data"] as? [Any], !data.isEmpty else {
+              let device = root["device"] as? String else {
             throw TSLInspectionError.invalidFormat
         }
+        guard device == "KATANA MkII" else { throw TSLInspectionError.unsupportedDevice(device) }
+        guard let data = root["data"] as? [Any], !data.isEmpty else { throw TSLInspectionError.invalidFormat }
         var names: [String] = []
         collectNames(in: data, into: &names)
         guard !names.isEmpty else { throw TSLInspectionError.missingTones }
