@@ -3,6 +3,7 @@ import AppKit
 
 struct SoundShelfView: View {
     @ObservedObject var library: LibraryStore
+    @StateObject private var player = SamplePlayer()
     let shelf: String
     let searchText: String
 
@@ -26,13 +27,13 @@ struct SoundShelfView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
                 Text("\(visiblePicks.count) picks").foregroundStyle(.secondary)
             }
-            Text("MkII livesets selected from BOSS Tone Exchange by style and creator description. Open a source page to preview or download; a Roland Account sign-in is required to download. These sounds have not been auditioned on your amp.")
+            Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")
                 .font(.callout).foregroundStyle(.secondary)
             if visiblePicks.isEmpty {
                 ContentUnavailableView(
@@ -42,7 +43,7 @@ struct SoundShelfView: View {
                 )
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 8) {
                         ForEach(visiblePicks) { pick in
                             soundCard(pick)
                         }
@@ -51,17 +52,21 @@ struct SoundShelfView: View {
                 }
             }
         }
+        .onDisappear { player.stop() }
     }
 
     private func soundCard(_ pick: SoundPick) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(pick.title).font(.headline)
-                    Text("\(pick.style.rawValue) · by \(pick.creator)")
+                    Text(pick.title).font(.headline).lineLimit(2)
+                    Text("by \(pick.creator)")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Text(pick.style.rawValue.uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Button { library.toggleFavorite(pick.id) } label: {
                     Image(systemName: library.favoriteIDs.contains(pick.id) ? "heart.fill" : "heart")
                         .foregroundStyle(library.favoriteIDs.contains(pick.id) ? .red : .secondary)
@@ -69,16 +74,41 @@ struct SoundShelfView: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel(library.favoriteIDs.contains(pick.id) ? "Remove from favorites" : "Add to favorites")
             }
-            Text(pick.note).font(.callout)
-            HStack(spacing: 14) {
-                Button("Open source / download") { NSWorkspace.shared.open(pick.sourceURL) }
-                Button("Import downloaded .tsl…") { library.showImportPanel() }
-                    .buttonStyle(.link)
+            Text(pick.note).font(.callout).lineLimit(2)
+            HStack(spacing: 12) {
+                if let url = library.sampleURL(for: pick.id) {
+                    Button {
+                        player.toggle(id: pick.id, url: url)
+                    } label: {
+                        Label(player.playingID == pick.id ? "Stop sample" : "Play sample", systemImage: player.playingID == pick.id ? "stop.fill" : "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .help("Your attached recording; it may not match this preset")
+                }
+                if let demoURL = pick.demoURL {
+                    Button("Watch creator demo") { NSWorkspace.shared.open(demoURL) }
+                        .buttonStyle(.borderedProminent)
+                }
+                if pick.demoURL == nil {
+                    Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
+                }
+                Button(library.sampleURL(for: pick.id) == nil ? "Attach audio…" : "Replace audio…") {
+                    player.stop()
+                    library.showSamplePanel(for: pick.id)
+                }
             }
-            .font(.callout)
+            .controlSize(.small)
+            if library.sampleURL(for: pick.id) != nil {
+                Text("Attached recording · illustrative, not verified preset audio")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .padding(13)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.12)))
     }
 }

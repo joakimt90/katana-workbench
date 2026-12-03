@@ -1,11 +1,14 @@
 import Foundation
 import CryptoKit
 import AppKit
+import AVFoundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published private(set) var livesets: [ImportedLiveset] = []
     @Published private(set) var favoriteIDs: Set<String> = []
+    @Published private(set) var sampleFiles: [String: String] = [:]
     @Published var errorMessage: String?
 
     private let folder: URL
@@ -20,6 +23,7 @@ final class LibraryStore: ObservableObject {
                 let index = try JSONDecoder().decode(LibraryIndex.self, from: Data(contentsOf: indexURL))
                 livesets = index.livesets
                 favoriteIDs = index.favoriteIDs
+                sampleFiles = index.sampleFiles
             }
         } catch {
             canWrite = false
@@ -54,7 +58,7 @@ final class LibraryStore: ObservableObject {
         var updated = livesets
         updated.insert(item, at: 0)
         do {
-            try saveIndex(livesets: updated, favoriteIDs: favoriteIDs)
+            try saveIndex(livesets: updated, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles)
             livesets = updated
         } catch {
             try? FileManager.default.removeItem(at: fileURL)
@@ -70,7 +74,7 @@ final class LibraryStore: ObservableObject {
         var updated = favoriteIDs
         if !updated.insert(id).inserted { updated.remove(id) }
         do {
-            try saveIndex(livesets: livesets, favoriteIDs: updated)
+            try saveIndex(livesets: livesets, favoriteIDs: updated, sampleFiles: sampleFiles)
             favoriteIDs = updated
             errorMessage = nil
         } catch {
@@ -78,9 +82,52 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>) throws {
-        try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs))
+    private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String]) throws {
+        try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles))
             .write(to: indexURL, options: .atomic)
+    }
+
+    func sampleURL(for id: String) -> URL? {
+        guard let filename = sampleFiles[id] else { return nil }
+        let url = folder.appendingPathComponent("Samples", isDirectory: true).appendingPathComponent(filename)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func attachSample(_ source: URL, to id: String) {
+        guard canWrite, CuratedSounds.picks.contains(where: { $0.id == id }) else {
+            errorMessage = "This sound cannot accept a sample."
+            return
+        }
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        do {
+            _ = try AVAudioPlayer(contentsOf: source)
+            let samplesFolder = folder.appendingPathComponent("Samples", isDirectory: true)
+            try FileManager.default.createDirectory(at: samplesFolder, withIntermediateDirectories: true)
+            let filename = UUID().uuidString + "." + source.pathExtension.lowercased()
+            let target = samplesFolder.appendingPathComponent(filename)
+            try FileManager.default.copyItem(at: source, to: target)
+            var updated = sampleFiles
+            let previous = updated.updateValue(filename, forKey: id)
+            do {
+                try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: updated)
+                sampleFiles = updated
+                errorMessage = nil
+                if let previous { try? FileManager.default.removeItem(at: samplesFolder.appendingPathComponent(previous)) }
+            } catch {
+                try? FileManager.default.removeItem(at: target)
+                throw error
+            }
+        } catch {
+            errorMessage = "Could not attach audio: \(error.localizedDescription)"
+        }
+    }
+
+    func showSamplePanel(for id: String) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url { attachSample(url, to: id) }
     }
 
     func export(_ item: ImportedLiveset, to url: URL) {

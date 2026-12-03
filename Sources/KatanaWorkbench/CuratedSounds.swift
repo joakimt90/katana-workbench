@@ -20,6 +20,8 @@ struct SoundPick: Identifiable {
         URL(string: "https://bosstoneexchange.com/liveset/\(id)/")!
     }
 
+    var demoURL: URL? { CuratedSounds.demoURLs[id] }
+
     func matches(_ query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
@@ -29,6 +31,19 @@ struct SoundPick: Identifiable {
 }
 
 enum CuratedSounds {
+    static let demoURLs: [String: URL] = [
+        "1799d0d0-b87f-4b14-b7eb-33690ec61cb6": URL(string: "https://youtu.be/FxPbP1uHRXk")!,
+        "9dec4673-16d1-49c4-b5ed-b60533e443dc": URL(string: "https://youtu.be/iTl4jxkh47A")!,
+        "861b2a65-2455-4f5e-bb63-298e64136628": URL(string: "https://youtu.be/Vn-hdnTZ0xM")!,
+        "18c5d411-6a05-47ac-b6dd-19c352404dc2": URL(string: "https://youtu.be/xVfvtjTjkzM")!,
+        "0ce47f3f-47f9-4fa2-8e97-e8900a8bd511": URL(string: "https://youtu.be/1WrF5fTL06E?t=488")!,
+        "02c662f3-9862-4bd3-ba02-831b0cb0ac09": URL(string: "https://youtu.be/1WrF5fTL06E?t=356")!,
+        "ce4c6731-95a5-4d9d-96f1-6d19c69a2069": URL(string: "https://youtu.be/b2SCaLE7wuA")!,
+        "972967ba-e3e0-450c-8e5e-213c57839fbb": URL(string: "https://youtu.be/ozJntG84SsQ")!,
+        "abaa58b6-8321-4ec2-963d-87f75e2a1e49": URL(string: "https://youtu.be/aUGc0-Poun8")!,
+        "c5ccfba1-f07b-43b8-9fcc-8b7621d34e24": URL(string: "https://youtu.be/sMkoFn-r12s")!
+    ]
+
     static let picks: [SoundPick] = [
         .init(id: "3ca0d192-efce-4539-a1d5-12feb32b485c", title: "High Gain Tones", creator: "UnfixedCrayfish", style: .metal, note: "Eight high gain options to compare for metal rhythm and lead.", keywords: "high gain rhythm lead"),
         .init(id: "1799d0d0-b87f-4b14-b7eb-33690ec61cb6", title: "Modern Metal", creator: "Guitarnivore", style: .metal, note: "A range of modern metal sounds from an active MkII creator.", keywords: "modern chug rhythm"),

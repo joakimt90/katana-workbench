@@ -11,18 +11,21 @@ struct ImportedLiveset: Codable, Identifiable, Equatable {
 struct LibraryIndex: Codable {
     var livesets: [ImportedLiveset] = []
     var favoriteIDs: Set<String> = []
+    var sampleFiles: [String: String] = [:]
 
-    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs }
+    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs, sampleFiles }
 
-    init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = []) {
+    init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:]) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
+        self.sampleFiles = sampleFiles
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         livesets = try container.decode([ImportedLiveset].self, forKey: .livesets)
         favoriteIDs = try container.decodeIfPresent(Set<String>.self, forKey: .favoriteIDs) ?? []
+        sampleFiles = try container.decodeIfPresent([String: String].self, forKey: .sampleFiles) ?? [:]
     }
 }
 

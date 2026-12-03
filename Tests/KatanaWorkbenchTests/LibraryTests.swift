@@ -39,6 +39,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(picks.allSatisfy { $0.sourceURL.host == "bosstoneexchange.com" })
         XCTAssertTrue(picks.allSatisfy { $0.sourceURL.path.hasPrefix("/liveset/") })
         XCTAssertTrue(picks.first { $0.title == "Doom/Stoner Rock" }?.matches("treble boost") == true)
+        XCTAssertEqual(picks.filter { $0.demoURL != nil }.count, 10)
+        XCTAssertTrue(picks.compactMap(\.demoURL).allSatisfy { $0.host == "youtu.be" })
     }
 
     func testFavoritesPersistAndLegacyIndexOpens() async throws {
@@ -61,5 +63,30 @@ final class LibraryTests: XCTestCase {
         await reopened.toggleFavorite(id)
         let clearedFavorites = await reopened.favoriteIDs
         XCTAssertFalse(clearedFavorites.contains(id))
+    }
+
+    func testAttachedAudioPersistsWithoutChangingSource() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("example.wav")
+        var wav = Data("RIFF".utf8)
+        wav.append(contentsOf: [37, 0, 0, 0])
+        wav.append(contentsOf: Data("WAVEfmt ".utf8))
+        wav.append(contentsOf: [16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0])
+        wav.append(contentsOf: Data("data".utf8))
+        wav.append(contentsOf: [1, 0, 0, 0, 0])
+        try wav.write(to: source)
+        let id = try XCTUnwrap(CuratedSounds.picks.first?.id)
+        let libraryFolder = folder.appendingPathComponent("library")
+        let store = await LibraryStore(folder: libraryFolder)
+        await store.attachSample(source, to: id)
+        let attachedURL = await store.sampleURL(for: id)
+        let storedURL = try XCTUnwrap(attachedURL)
+        XCTAssertEqual(try Data(contentsOf: storedURL), wav)
+        let reopened = await LibraryStore(folder: libraryFolder)
+        let reopenedURL = await reopened.sampleURL(for: id)
+        XCTAssertEqual(reopenedURL, storedURL)
+        XCTAssertEqual(try Data(contentsOf: source), wav)
     }
 }
