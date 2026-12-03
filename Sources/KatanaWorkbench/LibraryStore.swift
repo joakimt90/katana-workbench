@@ -156,6 +156,18 @@ final class LibraryStore: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    func transferURL(for item: ImportedLiveset) throws -> URL {
+        guard canWrite, let source = originalURL(for: item) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        let name = URL(fileURLWithPath: item.filename).lastPathComponent
+        let destination = folder.appendingPathComponent("Transfers").appendingPathComponent(item.id)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let target = destination.appendingPathComponent(name)
+        try Data(contentsOf: source).write(to: target, options: .atomic)
+        return target
+    }
+
     func export(_ item: ImportedLiveset, to url: URL) {
         do {
             let source = folder.appendingPathComponent(item.id + ".tsl")

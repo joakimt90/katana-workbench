@@ -5,7 +5,15 @@ struct ContentView: View {
     @ObservedObject var library: LibraryStore
     @State private var selection: String? = "shelf:all"
     @State private var searchText = ""
-    @State private var handoff: ImportedLiveset?
+    private struct PreparedLiveset: Identifiable {
+        let id = UUID()
+        let item: ImportedLiveset
+        let url: URL
+        let tone: String?
+    }
+    @State private var handoff: PreparedLiveset?
+    @State private var selectedTone: Int?
+    @StateObject private var connection = AmpConnection()
 
     private var selectedImport: ImportedLiveset? {
         guard let selection, selection.hasPrefix("import:") else { return nil }
@@ -50,6 +58,8 @@ struct ContentView: View {
                     }
                 }
                 Section("Amp") {
+                    Label("Connect & test", systemImage: "cable.connector")
+                        .tag("amp:connect")
                     Label("Slots & FS-6", systemImage: "switch.2")
                         .tag("amp:setup")
                 }
@@ -64,7 +74,11 @@ struct ContentView: View {
             }
         } detail: {
             Group {
-                if selection == "amp:setup" {
+                if selection == "amp:connect" {
+                    ConnectionSetupView(connection: connection,
+                        metalTest: library.livesets.first { $0.toneNames.contains("5150") },
+                        prepareTest: { prepareHandoff($0, tone: "5150") }, openStudio: openToneStudio)
+                } else if selection == "amp:setup" {
                     ampSetup
                 } else if let selection, selection.hasPrefix("shelf:") {
                     shelfView(String(selection.dropFirst(6)))
@@ -79,13 +93,24 @@ struct ContentView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button("Connect & test") { selection = "amp:connect" }
+                Text("Last amp check: \(connection.status)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(connection.checking ? "Checking…" : "Check amp") { connection.check() }
+                    .disabled(connection.checking)
+            }
+            .padding(10)
+            .background(.bar)
+        }
+        .task { connection.check() }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
         .onChange(of: selection) { _, newSelection in
-            if newSelection?.hasPrefix("shelf:") != true && newSelection?.hasPrefix("import:") != true {
-                searchText = ""
-            }
+            selectedTone = nil
+            searchText = ""
         }
         .alert("Library issue", isPresented: Binding(
             get: { library.errorMessage != nil },
@@ -100,15 +125,37 @@ struct ContentView: View {
     private func shelfView(_ shelf: String) -> some View {
         SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
             showLiveset: { item in searchText = ""; selection = "import:\(item.id)" },
-            useInToneStudio: { handoff = $0 })
+            useInToneStudio: { prepareHandoff($0) })
     }
 
-    private func toneStudioHandoff(_ item: ImportedLiveset) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private func prepareHandoff(_ item: ImportedLiveset, tone: String? = nil) {
+        do {
+            let url = try library.transferURL(for: item)
+            handoff = PreparedLiveset(item: item, url: url, tone: tone)
+        } catch {
+            library.errorMessage = "Could not prepare the liveset: \(error.localizedDescription)"
+        }
+    }
+
+    private func openToneStudio() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "jp.co.roland.BOSS-TONE-STUDIO-for-KATANA-MkII"), NSWorkspace.shared.open(url) else {
+            handoff = nil
+            library.errorMessage = "BOSS Tone Studio for KATANA MkII could not be opened."
+            return
+        }
+    }
+
+    private func toneStudioHandoff(_ prepared: PreparedLiveset) -> some View {
+        let item = prepared.item
+        let url = prepared.url
+        return VStack(alignment: .leading, spacing: 16) {
             Text("Use in BOSS Tone Studio").font(.title2.bold())
             Text(item.filename).font(.headline)
             Text("In Tone Studio, choose Librarian → Import → File. Select this liveset, or paste its file path into the file chooser using ⇧⌘G.")
-            if let url = library.originalURL(for: item) {
+            if let handoffTone = prepared.tone {
+                Text("Select \(handoffTone) in this liveset to audition.").font(.headline)
+            }
+            if FileManager.default.fileExists(atPath: url.path) {
                 Text(url.path).font(.caption.monospaced()).textSelection(.enabled)
                 HStack {
                     Button("Copy file path") {
@@ -116,14 +163,7 @@ struct ContentView: View {
                         NSPasteboard.general.setString(url.path, forType: .string)
                     }
                     Button("Show file in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                    Button("Open Tone Studio") {
-                        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "jp.co.roland.BOSS-TONE-STUDIO-for-KATANA-MkII"),
-                              NSWorkspace.shared.open(appURL) else {
-                            handoff = nil
-                            library.errorMessage = "BOSS Tone Studio for KATANA MkII could not be opened. Install it from BOSS, then try again."
-                            return
-                        }
-                    }
+                    Button("Open Tone Studio", action: openToneStudio)
                 }
             } else {
                 Label("The stored liveset file is missing. Import the original download again.", systemImage: "exclamationmark.triangle")
@@ -147,7 +187,9 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
             }
             HStack {
-                Button("Use in Tone Studio…") { handoff = item }
+                Button("Prepare for Tone Studio…") {
+                    prepareHandoff(item, tone: selectedTone.map { item.toneNames[$0] })
+                }
                     .buttonStyle(.borderedProminent)
                 Button("Export original .tsl…") { library.showExportPanel(for: item) }
                 Button("All sounds") { searchText = ""; selection = "shelf:all" }
@@ -155,17 +197,26 @@ struct ContentView: View {
             TextField("Find tones in this liveset", text: $searchText)
                 .textFieldStyle(.roundedBorder)
             Divider()
-            Text("Sounds").font(.title2.bold())
+            Text("Choose a tone").font(.title2.bold())
+            Text("Select a row, then prepare the liveset for Tone Studio. This does not change the amp.")
+                .font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(tones, id: \.offset) { index, name in
-                        HStack(spacing: 12) {
+                        Button { selectedTone = index } label: {
+                            HStack(spacing: 12) {
                             Text("\(index + 1)").foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
                             Text(name)
-                            Spacer()
+                                Spacer()
+                                if selectedTone == index { Image(systemName: "checkmark.circle.fill") }
+                            }
+                            .padding(10)
+                            .contentShape(Rectangle())
+                            .background(Color.accentColor.opacity(selectedTone == index ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 8))
                         }
-                        .padding(10)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Tone \(index + 1), \(name)")
+                        .accessibilityAddTraits(selectedTone == index ? .isSelected : [])
                     }
                 }
             }
@@ -206,7 +257,8 @@ struct ContentView: View {
             Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once; BOSS Tone Studio transfers them to these slots.")
                 .foregroundStyle(.secondary)
             slotGuide
-            Text("Amp transfer over USB is still unverified on this Mac because BOSS Tone Studio reports WRONG DEVICE.")
+            Button("Connect & test") { selection = "amp:connect" }
+            Text("Use Connect & test to check the amp response separately from the Tone Studio connection.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

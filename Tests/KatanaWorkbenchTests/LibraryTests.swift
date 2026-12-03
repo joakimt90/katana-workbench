@@ -23,6 +23,9 @@ final class LibraryTests: XCTestCase {
         let stored = await reopened.originalURL(for: try XCTUnwrap(restored.first))
         let storedURL = try XCTUnwrap(stored)
         XCTAssertEqual(try Data(contentsOf: storedURL), bytes)
+        let transfer = try await reopened.transferURL(for: try XCTUnwrap(restored.first))
+        XCTAssertEqual(transfer.lastPathComponent, "sample.tsl")
+        XCTAssertEqual(try Data(contentsOf: transfer), bytes)
         let output = folder.appendingPathComponent("exported.tsl")
         await reopened.export(try XCTUnwrap(restored.first), to: output)
         XCTAssertEqual(try Data(contentsOf: output), bytes)
@@ -47,6 +50,18 @@ final class LibraryTests: XCTestCase {
                 XCTAssertEqual(actual, device)
             }
         }
+    }
+
+    func testIdentityDistinguishesMkIITargetFromOtherMessages() {
+        let reply: [UInt8] = [0xF0, 0x7E, 0x00, 0x06, 0x02, 0x41, 0x33, 0x03, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0xF7]
+        XCTAssertEqual(AmpConnection.model(from: reply), "Katana-50 MkII")
+        XCTAssertNil(AmpConnection.model(from: Array(reply.prefix(10))))
+        var other = reply
+        other[6] = 0x34
+        XCTAssertNil(AmpConnection.model(from: other))
+        other = reply
+        other[10] = 0x7F
+        XCTAssertNil(AmpConnection.model(from: other))
     }
 
     func testRejectsMalformedFile() throws {

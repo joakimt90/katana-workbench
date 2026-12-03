@@ -120,12 +120,12 @@ struct SoundShelfView: View {
     private func importedCard(_ item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.filename).font(.headline)
-            Text("\(item.toneNames.count) tones · Available locally · \(item.device)")
+            Text("\(item.toneNames.count) \(item.toneNames.count == 1 ? "tone" : "tones") · Available locally · \(item.device)")
                 .font(.caption).foregroundStyle(.secondary)
             Text(item.toneNames.joined(separator: " · ")).font(.callout).lineLimit(2)
             HStack {
                 Button("View tones") { showLiveset(item) }
-                Button("Use in Tone Studio…") { useInToneStudio(item) }
+                Button("Prepare for Tone Studio…") { useInToneStudio(item) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
