@@ -3,7 +3,8 @@ import AppKit
 
 struct ContentView: View {
     @ObservedObject var library: LibraryStore
-    @State private var selection: String?
+    @State private var selection: String? = "shelf:all"
+    @State private var searchText = ""
 
     private var selectedImport: ImportedLiveset? {
         guard let selection, selection.hasPrefix("import:") else { return nil }
@@ -18,21 +19,38 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                Section("Sound library") {
+                    Label("All sounds", systemImage: "square.grid.2x2")
+                        .tag("shelf:all")
+                    Label("Metal", systemImage: "bolt")
+                        .tag("shelf:metal")
+                    Label("Fuzz", systemImage: "waveform.path")
+                        .tag("shelf:fuzz")
+                    Label("Distortion", systemImage: "waveform")
+                        .tag("shelf:distortion")
+                    Label("Favorites", systemImage: "heart")
+                        .tag("shelf:favorites")
+                }
                 Section("My livesets") {
                     ForEach(library.livesets) { item in
                         Label(item.filename, systemImage: "waveform")
                             .tag("import:\(item.id)")
                     }
                 }
-                Section("Explore official sounds") {
+                Section("BOSS Tone Central") {
                     ForEach(CatalogSet.official) { item in
                         Label(item.title, systemImage: "music.note.list")
                             .tag("catalog:\(item.id)")
                     }
                 }
+                Section("Amp") {
+                    Label("Slots & FS-6", systemImage: "switch.2")
+                        .tag("amp:setup")
+                }
             }
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
+            .searchable(text: $searchText, prompt: "Find sounds or creators")
             .toolbar {
                 Button { library.showImportPanel() } label: {
                     Label("Import .tsl", systemImage: "square.and.arrow.down")
@@ -40,16 +58,18 @@ struct ContentView: View {
                 .help("Import a BOSS Tone Studio liveset")
             }
         } detail: {
-            VStack(alignment: .leading, spacing: 0) {
-                if let item = selectedImport {
+            Group {
+                if selection == "amp:setup" {
+                    ampSetup
+                } else if let selection, selection.hasPrefix("shelf:") {
+                    SoundShelfView(library: library, shelf: String(selection.dropFirst(6)), searchText: searchText)
+                } else if let item = selectedImport {
                     importedDetail(item)
                 } else if let item = selectedCatalog {
                     catalogDetail(item)
                 } else {
-                    welcome
+                    SoundShelfView(library: library, shelf: "all", searchText: searchText)
                 }
-                Spacer(minLength: 12)
-                slotGuide
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -64,21 +84,9 @@ struct ContentView: View {
         }
     }
 
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Your sounds, in one place").font(.largeTitle.bold())
-            Text("Import BOSS Tone Studio .tsl livesets to browse their tones and keep an exact copy. Explore the official MkII collections on the left for more sounds.")
-                .foregroundStyle(.secondary)
-            Button("Import .tsl liveset…") { library.showImportPanel() }
-                .buttonStyle(.borderedProminent)
-            Text("Amp transfer requires a working BOSS Tone Studio connection. This version does not write to the amp over USB.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     private func importedDetail(_ item: ImportedLiveset) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let tones = item.toneNames.enumerated().filter { searchText.isEmpty || $0.element.localizedCaseInsensitiveContains(searchText) }
+        return VStack(alignment: .leading, spacing: 14) {
             Text(item.filename).font(.largeTitle.bold())
             Text("\(item.toneNames.count) tones · \(item.device)")
                 .foregroundStyle(.secondary)
@@ -91,7 +99,7 @@ struct ContentView: View {
             Text("Sounds").font(.title2.bold())
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(item.toneNames.enumerated()), id: \.offset) { index, name in
+                    ForEach(tones, id: \.offset) { index, name in
                         HStack(spacing: 12) {
                             Text("\(index + 1)").foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
                             Text(name)
@@ -119,7 +127,6 @@ struct ContentView: View {
 
     private var slotGuide: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
             Text("On the amp: 4 saved slots").font(.headline)
             HStack(spacing: 8) {
                 ForEach(["A · CH1", "A · CH2", "B · CH1", "B · CH2"], id: \.self) { slot in
@@ -131,6 +138,17 @@ struct ContentView: View {
             }
             Text("FS-6: use a stereo TRS cable from A+B to the amp. Switch A selects Bank A/B; switch B selects CH1/CH2. Your mono cable in A carries only one switch. These functions are fixed on Katana-50 MkII.")
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var ampSetup: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Amp slots & FS-6").font(.largeTitle.bold())
+            Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once; BOSS Tone Studio transfers them to these slots.")
+                .foregroundStyle(.secondary)
+            slotGuide
+            Text("Amp transfer over USB is still unverified on this Mac because BOSS Tone Studio reports WRONG DEVICE.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 }

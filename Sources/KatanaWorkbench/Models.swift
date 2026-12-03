@@ -10,6 +10,20 @@ struct ImportedLiveset: Codable, Identifiable, Equatable {
 
 struct LibraryIndex: Codable {
     var livesets: [ImportedLiveset] = []
+    var favoriteIDs: Set<String> = []
+
+    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs }
+
+    init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = []) {
+        self.livesets = livesets
+        self.favoriteIDs = favoriteIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        livesets = try container.decode([ImportedLiveset].self, forKey: .livesets)
+        favoriteIDs = try container.decodeIfPresent(Set<String>.self, forKey: .favoriteIDs) ?? []
+    }
 }
 
 struct CatalogSet: Identifiable {

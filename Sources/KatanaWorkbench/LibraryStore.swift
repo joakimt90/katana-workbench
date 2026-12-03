@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published private(set) var livesets: [ImportedLiveset] = []
+    @Published private(set) var favoriteIDs: Set<String> = []
     @Published var errorMessage: String?
 
     private let folder: URL
@@ -16,7 +17,9 @@ final class LibraryStore: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: indexURL.path) {
-                livesets = try JSONDecoder().decode(LibraryIndex.self, from: Data(contentsOf: indexURL)).livesets
+                let index = try JSONDecoder().decode(LibraryIndex.self, from: Data(contentsOf: indexURL))
+                livesets = index.livesets
+                favoriteIDs = index.favoriteIDs
             }
         } catch {
             canWrite = false
@@ -51,12 +54,33 @@ final class LibraryStore: ObservableObject {
         var updated = livesets
         updated.insert(item, at: 0)
         do {
-            try JSONEncoder().encode(LibraryIndex(livesets: updated)).write(to: indexURL, options: .atomic)
+            try saveIndex(livesets: updated, favoriteIDs: favoriteIDs)
             livesets = updated
         } catch {
             try? FileManager.default.removeItem(at: fileURL)
             throw error
         }
+    }
+
+    func toggleFavorite(_ id: String) {
+        guard canWrite else {
+            errorMessage = "Library index could not be read. Favorites cannot be changed."
+            return
+        }
+        var updated = favoriteIDs
+        if !updated.insert(id).inserted { updated.remove(id) }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: updated)
+            favoriteIDs = updated
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not save favorites: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>) throws {
+        try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs))
+            .write(to: indexURL, options: .atomic)
     }
 
     func export(_ item: ImportedLiveset, to url: URL) {

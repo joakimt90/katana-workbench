@@ -28,4 +28,38 @@ final class LibraryTests: XCTestCase {
     func testRejectsMalformedFile() throws {
         XCTAssertThrowsError(try TSLInspector.inspect(Data("{}".utf8)))
     }
+
+    func testCuratedShelfHasUniqueMkIISourcesAndUsefulSearch() {
+        let picks = CuratedSounds.picks
+        XCTAssertEqual(picks.count, 26)
+        XCTAssertEqual(Set(picks.map(\.id)).count, picks.count)
+        XCTAssertEqual(picks.filter { $0.style == .metal }.count, 10)
+        XCTAssertEqual(picks.filter { $0.style == .fuzz }.count, 8)
+        XCTAssertEqual(picks.filter { $0.style == .distortion }.count, 8)
+        XCTAssertTrue(picks.allSatisfy { $0.sourceURL.host == "bosstoneexchange.com" })
+        XCTAssertTrue(picks.allSatisfy { $0.sourceURL.path.hasPrefix("/liveset/") })
+        XCTAssertTrue(picks.first { $0.title == "Doom/Stoner Rock" }?.matches("treble boost") == true)
+    }
+
+    func testFavoritesPersistAndLegacyIndexOpens() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"livesets":[]}"#.utf8).write(to: folder.appendingPathComponent("library.json"))
+
+        let store = await LibraryStore(folder: folder)
+        let initialFavorites = await store.favoriteIDs
+        XCTAssertTrue(initialFavorites.isEmpty)
+        let id = try XCTUnwrap(CuratedSounds.picks.first?.id)
+        await store.toggleFavorite(id)
+        let savedFavorites = await store.favoriteIDs
+        XCTAssertTrue(savedFavorites.contains(id))
+
+        let reopened = await LibraryStore(folder: folder)
+        let restoredFavorites = await reopened.favoriteIDs
+        XCTAssertTrue(restoredFavorites.contains(id))
+        await reopened.toggleFavorite(id)
+        let clearedFavorites = await reopened.favoriteIDs
+        XCTAssertFalse(clearedFavorites.contains(id))
+    }
 }
