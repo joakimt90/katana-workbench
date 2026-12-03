@@ -87,6 +87,10 @@ final class LibraryTests: XCTestCase {
         let reopened = await LibraryStore(folder: libraryFolder)
         let reopenedURL = await reopened.sampleURL(for: id)
         XCTAssertEqual(reopenedURL, storedURL)
+        await reopened.removeSample(for: id)
+        let removedURL = await reopened.sampleURL(for: id)
+        XCTAssertNil(removedURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storedURL.path))
         XCTAssertEqual(try Data(contentsOf: source), wav)
     }
 }

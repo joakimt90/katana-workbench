@@ -32,9 +32,14 @@ struct ContentView: View {
                         .tag("shelf:favorites")
                 }
                 Section("My livesets") {
-                    ForEach(library.livesets) { item in
-                        Label(item.filename, systemImage: "waveform")
-                            .tag("import:\(item.id)")
+                    if library.livesets.isEmpty {
+                        Button("Import a liveset…") { library.showImportPanel() }
+                            .buttonStyle(.borderless)
+                    } else {
+                        ForEach(library.livesets) { item in
+                            Label(item.filename, systemImage: "waveform")
+                                .tag("import:\(item.id)")
+                        }
                     }
                 }
                 Section("BOSS Tone Central") {
@@ -50,7 +55,6 @@ struct ContentView: View {
             }
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
-            .searchable(text: $searchText, prompt: "Find sounds or creators")
             .toolbar {
                 Button { library.showImportPanel() } label: {
                     Label("Import .tsl", systemImage: "square.and.arrow.down")
@@ -62,17 +66,22 @@ struct ContentView: View {
                 if selection == "amp:setup" {
                     ampSetup
                 } else if let selection, selection.hasPrefix("shelf:") {
-                    SoundShelfView(library: library, shelf: String(selection.dropFirst(6)), searchText: searchText)
+                    SoundShelfView(library: library, shelf: String(selection.dropFirst(6)), searchText: $searchText)
                 } else if let item = selectedImport {
                     importedDetail(item)
                 } else if let item = selectedCatalog {
                     catalogDetail(item)
                 } else {
-                    SoundShelfView(library: library, shelf: "all", searchText: searchText)
+                    SoundShelfView(library: library, shelf: "all", searchText: $searchText)
                 }
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onChange(of: selection) { _, newSelection in
+            if newSelection?.hasPrefix("shelf:") != true && newSelection?.hasPrefix("import:") != true {
+                searchText = ""
+            }
         }
         .alert("Library issue", isPresented: Binding(
             get: { library.errorMessage != nil },
@@ -95,6 +104,8 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
             }
             Button("Export original .tsl…") { library.showExportPanel(for: item) }
+            TextField("Find tones in this liveset", text: $searchText)
+                .textFieldStyle(.roundedBorder)
             Divider()
             Text("Sounds").font(.title2.bold())
             ScrollView {

@@ -130,6 +130,21 @@ final class LibraryStore: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url { attachSample(url, to: id) }
     }
 
+    func removeSample(for id: String) {
+        guard canWrite, let filename = sampleFiles[id] else { return }
+        var updated = sampleFiles
+        updated.removeValue(forKey: id)
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: updated)
+            sampleFiles = updated
+            let url = folder.appendingPathComponent("Samples", isDirectory: true).appendingPathComponent(filename)
+            try FileManager.default.removeItem(at: url)
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not finish removing attached audio: \(error.localizedDescription)"
+        }
+    }
+
     func export(_ item: ImportedLiveset, to url: URL) {
         do {
             let source = folder.appendingPathComponent(item.id + ".tsl")

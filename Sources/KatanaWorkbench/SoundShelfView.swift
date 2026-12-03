@@ -4,8 +4,9 @@ import AppKit
 struct SoundShelfView: View {
     @ObservedObject var library: LibraryStore
     @StateObject private var player = SamplePlayer()
+    @State private var sampleToRemove: String?
     let shelf: String
-    let searchText: String
+    @Binding var searchText: String
 
     private var title: String {
         switch shelf {
@@ -31,10 +32,23 @@ struct SoundShelfView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
-                Text("\(visiblePicks.count) picks").foregroundStyle(.secondary)
+                Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
+                    .foregroundStyle(.secondary)
             }
             Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")
                 .font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Find sounds or creators", text: $searchText)
+                    .textFieldStyle(.plain)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(9)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             if visiblePicks.isEmpty {
                 ContentUnavailableView(
                     shelf == "favorites" ? "No favorites yet" : "No matching sounds",
@@ -42,17 +56,37 @@ struct SoundShelfView: View {
                     description: Text(shelf == "favorites" ? "Use the heart on any sound to keep it here." : "Try another search term or shelf.")
                 )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(visiblePicks) { pick in
-                            soundCard(pick)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            Color.clear.frame(height: 1).id("top")
+                            ForEach(visiblePicks) { pick in
+                                soundCard(pick)
+                            }
                         }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
+                    .onAppear { proxy.scrollTo("top", anchor: .top) }
+                    .onChange(of: shelf) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                    .onChange(of: searchText) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 }
             }
         }
         .onDisappear { player.stop() }
+        .confirmationDialog("Remove attached recording?", isPresented: Binding(
+            get: { sampleToRemove != nil },
+            set: { if !$0 { sampleToRemove = nil } }
+        )) {
+            Button("Remove recording", role: .destructive) {
+                if let sampleToRemove {
+                    player.stop()
+                    library.removeSample(for: sampleToRemove)
+                }
+                sampleToRemove = nil
+            }
+        } message: {
+            Text("The copied recording will be removed from this app. Your original audio file stays where it is.")
+        }
     }
 
     private func soundCard(_ pick: SoundPick) -> some View {
@@ -95,9 +129,18 @@ struct SoundShelfView: View {
                 } else {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
                 }
-                Button(library.sampleURL(for: pick.id) == nil ? "Attach audio…" : "Replace audio…") {
-                    player.stop()
-                    library.showSamplePanel(for: pick.id)
+                if library.sampleURL(for: pick.id) != nil {
+                    Menu {
+                        Button("Replace audio…") {
+                            player.stop()
+                            library.showSamplePanel(for: pick.id)
+                        }
+                        Button("Remove audio…", role: .destructive) { sampleToRemove = pick.id }
+                    } label: {
+                        Label("Recording", systemImage: "ellipsis.circle")
+                    }
+                } else {
+                    Button("Attach audio…") { library.showSamplePanel(for: pick.id) }
                 }
             }
             .controlSize(.small)

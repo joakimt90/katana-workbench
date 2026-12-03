@@ -53,7 +53,7 @@ enum CuratedSounds {
         .init(id: "73928d52-0334-4d47-835c-090d6388c815", title: "Brutal Death Metal", creator: "Pavel Z", style: .metal, note: "A very high gain death metal set.", keywords: "death brutal extreme"),
         .init(id: "05460916-1480-41ad-a456-95a81c660807", title: "BLACK METAL!!", creator: "Prophetovtorture", style: .metal, note: "Several black metal sounds from one MkII user.", keywords: "black extreme"),
         .init(id: "9dec4673-16d1-49c4-b5ed-b60533e443dc", title: "Nu Metal", creator: "0826man", style: .metal, note: "A MkII set aimed at nu metal sounds, with a demo video.", keywords: "nu metal"),
-        .init(id: "4db387d5-4d04-468e-9a69-948a5bf325b3", title: "Ride the Lightning", creator: "Lambchopper678", style: .metal, note: "A Metallica inspired set with a creator demo.", keywords: "metallica thrash"),
+        .init(id: "4db387d5-4d04-468e-9a69-948a5bf325b3", title: "Ride the Lightning", creator: "Lambchopper678", style: .metal, note: "A Metallica inspired set aimed at Ride the Lightning tones.", keywords: "metallica thrash"),
         .init(id: "9093eb0a-cbea-495f-bb1f-5da1f12612cc", title: "Metal \\m/", creator: "Ghostwalker8", style: .metal, note: "A broad set inspired by several modern heavy bands.", keywords: "gojira lamb of god deftones korn"),
 
         .init(id: "861b2a65-2455-4f5e-bb63-298e64136628", title: "Orange Amps", creator: "Guitarnivore", style: .fuzz, note: "Eight Orange inspired sounds spanning clean, heavy gain and fuzz.", keywords: "orange stoner high gain"),
