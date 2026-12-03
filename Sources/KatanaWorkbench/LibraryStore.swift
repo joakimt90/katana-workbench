@@ -51,8 +51,13 @@ final class LibraryStore: ObservableObject {
         let bytes = try Data(contentsOf: url)
         let inspected = try TSLInspector.inspect(bytes)
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        guard !livesets.contains(where: { $0.id == digest }) else { return }
         let fileURL = folder.appendingPathComponent(digest + ".tsl")
+        if livesets.contains(where: { $0.id == digest }) {
+            if !FileManager.default.fileExists(atPath: fileURL.path) {
+                try bytes.write(to: fileURL, options: .atomic)
+            }
+            return
+        }
         try bytes.write(to: fileURL, options: .atomic)
         let item = ImportedLiveset(id: digest, filename: url.lastPathComponent, device: inspected.device, toneNames: inspected.toneNames, importedAt: Date())
         var updated = livesets
@@ -145,6 +150,12 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func originalURL(for item: ImportedLiveset) -> URL? {
+        guard livesets.contains(where: { $0.id == item.id }) else { return nil }
+        let url = folder.appendingPathComponent(item.id + ".tsl")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     func export(_ item: ImportedLiveset, to url: URL) {
         do {
             let source = folder.appendingPathComponent(item.id + ".tsl")
@@ -156,6 +167,7 @@ final class LibraryStore: ObservableObject {
     func showImportPanel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.init(filenameExtension: "tsl")!]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         if panel.runModal() == .OK { importFiles(panel.urls) }

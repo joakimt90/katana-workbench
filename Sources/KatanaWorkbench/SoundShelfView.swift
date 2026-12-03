@@ -7,6 +7,16 @@ struct SoundShelfView: View {
     @State private var sampleToRemove: String?
     let shelf: String
     @Binding var searchText: String
+    let showLiveset: (ImportedLiveset) -> Void
+    let useInToneStudio: (ImportedLiveset) -> Void
+
+    private var visibleImports: [ImportedLiveset] {
+        guard shelf == "all" else { return [] }
+        return library.livesets.filter { item in
+            searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
+                item.toneNames.contains { $0.localizedCaseInsensitiveContains(searchText) }
+        }
+    }
 
     private var title: String {
         switch shelf {
@@ -32,8 +42,17 @@ struct SoundShelfView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
-                Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
-                    .foregroundStyle(.secondary)
+                if shelf == "all" {
+                    Text("\(visibleImports.count) downloaded · \(visiblePicks.count) catalogue")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if shelf == "all" {
+                Button("Import downloaded .tsl…") { library.showImportPanel() }
+                    .buttonStyle(.borderedProminent)
             }
             Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -49,7 +68,7 @@ struct SoundShelfView: View {
             }
             .padding(9)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            if visiblePicks.isEmpty {
+            if visiblePicks.isEmpty && visibleImports.isEmpty {
                 ContentUnavailableView(
                     shelf == "favorites" ? "No favorites yet" : "No matching sounds",
                     systemImage: shelf == "favorites" ? "heart" : "magnifyingglass",
@@ -60,6 +79,15 @@ struct SoundShelfView: View {
                     ScrollView {
                         LazyVStack(spacing: 8) {
                             Color.clear.frame(height: 1).id("top")
+                            if !visibleImports.isEmpty {
+                                Text("Downloaded livesets").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                                ForEach(visibleImports) { item in
+                                    importedCard(item)
+                                }
+                            }
+                            if !visiblePicks.isEmpty {
+                                Text("Discover more · catalogue").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             ForEach(visiblePicks) { pick in
                                 soundCard(pick)
                             }
@@ -87,6 +115,22 @@ struct SoundShelfView: View {
         } message: {
             Text("The copied recording will be removed from this app. Your original audio file stays where it is.")
         }
+    }
+
+    private func importedCard(_ item: ImportedLiveset) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(item.filename).font(.headline)
+            Text("\(item.toneNames.count) tones · Available locally · \(item.device)")
+                .font(.caption).foregroundStyle(.secondary)
+            Text(item.toneNames.joined(separator: " · ")).font(.callout).lineLimit(2)
+            HStack {
+                Button("View tones") { showLiveset(item) }
+                Button("Use in Tone Studio…") { useInToneStudio(item) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func soundCard(_ pick: SoundPick) -> some View {

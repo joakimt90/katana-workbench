@@ -5,6 +5,7 @@ struct ContentView: View {
     @ObservedObject var library: LibraryStore
     @State private var selection: String? = "shelf:all"
     @State private var searchText = ""
+    @State private var handoff: ImportedLiveset?
 
     private var selectedImport: ImportedLiveset? {
         guard let selection, selection.hasPrefix("import:") else { return nil }
@@ -66,17 +67,20 @@ struct ContentView: View {
                 if selection == "amp:setup" {
                     ampSetup
                 } else if let selection, selection.hasPrefix("shelf:") {
-                    SoundShelfView(library: library, shelf: String(selection.dropFirst(6)), searchText: $searchText)
+                    shelfView(String(selection.dropFirst(6)))
                 } else if let item = selectedImport {
                     importedDetail(item)
                 } else if let item = selectedCatalog {
                     catalogDetail(item)
                 } else {
-                    SoundShelfView(library: library, shelf: "all", searchText: $searchText)
+                    shelfView("all")
                 }
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .sheet(item: $handoff) { item in
+            toneStudioHandoff(item)
         }
         .onChange(of: selection) { _, newSelection in
             if newSelection?.hasPrefix("shelf:") != true && newSelection?.hasPrefix("import:") != true {
@@ -93,6 +97,45 @@ struct ContentView: View {
         }
     }
 
+    private func shelfView(_ shelf: String) -> some View {
+        SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
+            showLiveset: { item in searchText = ""; selection = "import:\(item.id)" },
+            useInToneStudio: { handoff = $0 })
+    }
+
+    private func toneStudioHandoff(_ item: ImportedLiveset) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Use in BOSS Tone Studio").font(.title2.bold())
+            Text(item.filename).font(.headline)
+            Text("In Tone Studio, choose Librarian → Import → File. Select this liveset, or paste its file path into the file chooser using ⇧⌘G.")
+            if let url = library.originalURL(for: item) {
+                Text(url.path).font(.caption.monospaced()).textSelection(.enabled)
+                HStack {
+                    Button("Copy file path") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.path, forType: .string)
+                    }
+                    Button("Show file in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    Button("Open Tone Studio") {
+                        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "jp.co.roland.BOSS-TONE-STUDIO-for-KATANA-MkII"),
+                              NSWorkspace.shared.open(appURL) else {
+                            handoff = nil
+                            library.errorMessage = "BOSS Tone Studio for KATANA MkII could not be opened. Install it from BOSS, then try again."
+                            return
+                        }
+                    }
+                }
+            } else {
+                Label("The stored liveset file is missing. Import the original download again.", systemImage: "exclamationmark.triangle")
+            }
+            Text("This opens the app and locates the file. Importing and loading onto the amp happen in Tone Studio. Its File chooser has not worked in our checks on this Mac.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack { Spacer(); Button("Done") { handoff = nil }.keyboardShortcut(.cancelAction) }
+        }
+        .padding(24)
+        .frame(width: 590)
+    }
+
     private func importedDetail(_ item: ImportedLiveset) -> some View {
         let tones = item.toneNames.enumerated().filter { searchText.isEmpty || $0.element.localizedCaseInsensitiveContains(searchText) }
         return VStack(alignment: .leading, spacing: 14) {
@@ -103,7 +146,12 @@ struct ContentView: View {
                 Label("Check compatibility with Katana MkII before loading", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
-            Button("Export original .tsl…") { library.showExportPanel(for: item) }
+            HStack {
+                Button("Use in Tone Studio…") { handoff = item }
+                    .buttonStyle(.borderedProminent)
+                Button("Export original .tsl…") { library.showExportPanel(for: item) }
+                Button("All sounds") { searchText = ""; selection = "shelf:all" }
+            }
             TextField("Find tones in this liveset", text: $searchText)
                 .textFieldStyle(.roundedBorder)
             Divider()

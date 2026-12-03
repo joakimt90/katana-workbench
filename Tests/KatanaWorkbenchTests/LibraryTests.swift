@@ -20,9 +20,21 @@ final class LibraryTests: XCTestCase {
         let reopened = await LibraryStore(folder: folder.appendingPathComponent("library"))
         let restored = await reopened.livesets
         XCTAssertEqual(restored, items)
+        let stored = await reopened.originalURL(for: try XCTUnwrap(restored.first))
+        let storedURL = try XCTUnwrap(stored)
+        XCTAssertEqual(try Data(contentsOf: storedURL), bytes)
         let output = folder.appendingPathComponent("exported.tsl")
         await reopened.export(try XCTUnwrap(restored.first), to: output)
         XCTAssertEqual(try Data(contentsOf: output), bytes)
+        try FileManager.default.removeItem(at: storedURL)
+        let missing = await reopened.originalURL(for: try XCTUnwrap(restored.first))
+        XCTAssertNil(missing)
+        await reopened.importFiles([source])
+        let repaired = await reopened.originalURL(for: try XCTUnwrap(restored.first))
+        XCTAssertEqual(repaired, storedURL)
+        XCTAssertEqual(try Data(contentsOf: storedURL), bytes)
+        let repairedItems = await reopened.livesets
+        XCTAssertEqual(repairedItems.count, 1)
     }
 
     func testRejectsOtherDevicesBeforeReadingTheirPatchFormat() throws {
