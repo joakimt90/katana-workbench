@@ -13,7 +13,7 @@ struct ContentView: View {
     }
     @State private var handoff: PreparedLiveset?
     @State private var selectedTone: Int?
-    @StateObject private var connection = AmpConnection()
+    @ObservedObject var connection: AmpConnection
 
     private var selectedImport: ImportedLiveset? {
         guard let selection, selection.hasPrefix("import:") else { return nil }
@@ -60,6 +60,8 @@ struct ContentView: View {
                 Section("Amp") {
                     Label("Connect & test", systemImage: "cable.connector")
                         .tag("amp:connect")
+                    Label("Amp controls", systemImage: "slider.horizontal.3")
+                        .tag("amp:controls")
                     Label("Slots & FS-6", systemImage: "switch.2")
                         .tag("amp:setup")
                 }
@@ -77,7 +79,11 @@ struct ContentView: View {
                 if selection == "amp:connect" {
                     ConnectionSetupView(connection: connection,
                         metalTest: library.livesets.first { $0.toneNames.contains("5150") },
-                        prepareTest: { prepareHandoff($0, tone: "5150") }, openStudio: openToneStudio)
+                        loadTest: { item in
+                            if let index = item.toneNames.firstIndex(of: "5150") { loadTone(item, index: index) }
+                        }, showControls: { selection = "amp:controls" })
+                } else if selection == "amp:controls" {
+                    ScrollView { AmpControlsView(connection: connection) }
                 } else if selection == "amp:setup" {
                     ampSetup
                 } else if let selection, selection.hasPrefix("shelf:") {
@@ -96,7 +102,7 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Button("Connect & test") { selection = "amp:connect" }
-                Text("Last amp check: \(connection.status)").font(.caption).foregroundStyle(.secondary)
+                Text("Amp: \(connection.status)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(connection.checking ? "Checking…" : "Check amp") { connection.check() }
                     .disabled(connection.checking)
@@ -112,13 +118,13 @@ struct ContentView: View {
             selectedTone = nil
             searchText = ""
         }
-        .alert("Library issue", isPresented: Binding(
-            get: { library.errorMessage != nil },
-            set: { if !$0 { library.errorMessage = nil } }
+        .alert("Workbench issue", isPresented: Binding(
+            get: { library.errorMessage != nil || connection.errorMessage != nil },
+            set: { if !$0 { library.errorMessage = nil; connection.errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) { library.errorMessage = nil }
+            Button("OK", role: .cancel) { library.errorMessage = nil; connection.errorMessage = nil }
         } message: {
-            Text(library.errorMessage ?? "")
+            Text(connection.errorMessage ?? library.errorMessage ?? "")
         }
     }
 
@@ -126,6 +132,13 @@ struct ContentView: View {
         SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
             showLiveset: { item in searchText = ""; selection = "import:\(item.id)" },
             useInToneStudio: { prepareHandoff($0) })
+    }
+
+    private func loadTone(_ item: ImportedLiveset, index: Int) {
+        do {
+            guard let url = library.originalURL(for: item) else { throw KatanaError.message("The original liveset is missing. Reimport the download.") }
+            connection.load(try Data(contentsOf:url), tone:index)
+        } catch { library.errorMessage = error.localizedDescription }
     }
 
     private func prepareHandoff(_ item: ImportedLiveset, tone: String? = nil) {
@@ -187,10 +200,16 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
             }
             HStack {
+                Button(connection.checking ? "Working…" : "Load selected on amp") {
+                    if let index = selectedTone { loadTone(item, index:index) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedTone == nil || connection.checking)
+                Button("Restore previous tone") { connection.restore() }
+                    .disabled(connection.restoreURL == nil || connection.checking)
                 Button("Prepare for Tone Studio…") {
                     prepareHandoff(item, tone: selectedTone.map { item.toneNames[$0] })
                 }
-                    .buttonStyle(.borderedProminent)
                 Button("Export original .tsl…") { library.showExportPanel(for: item) }
                 Button("All sounds") { searchText = ""; selection = "shelf:all" }
             }
@@ -198,7 +217,7 @@ struct ContentView: View {
                 .textFieldStyle(.roundedBorder)
             Divider()
             Text("Choose a tone").font(.title2.bold())
-            Text("Select a row, then prepare the liveset for Tone Studio. This does not change the amp.")
+            Text("Select a tone, then Load selected on amp. The previous temporary tone is backed up; saved channels stay unchanged. Start with MASTER low.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -254,11 +273,11 @@ struct ContentView: View {
     private var ampSetup: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Amp slots & FS-6").font(.largeTitle.bold())
-            Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once; BOSS Tone Studio transfers them to these slots.")
+            Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once. Workbench loads into temporary memory; writing these saved slots is not implemented yet.")
                 .foregroundStyle(.secondary)
             slotGuide
             Button("Connect & test") { selection = "amp:connect" }
-            Text("Use Connect & test to check the amp response separately from the Tone Studio connection.")
+            Text("Use Connect & test to read the amp and load a metal tone directly. Tone Studio remains optional for functions Workbench does not yet provide.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

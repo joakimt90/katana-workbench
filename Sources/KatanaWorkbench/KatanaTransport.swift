@@ -1,0 +1,138 @@
+import Foundation
+import CoreMIDI
+
+private final class MIDIReplies {
+    private let lock = NSLock()
+    private var fragment: [UInt8] = []
+    private var messages: [[UInt8]] = []
+    func receive(_ list: UnsafePointer<MIDIPacketList>) {
+        lock.lock(); defer { lock.unlock() }
+        let offset = MemoryLayout<MIDIPacketList>.offset(of: \MIDIPacketList.packet)!
+        var pointer = UnsafeRawPointer(list).advanced(by:offset).assumingMemoryBound(to:MIDIPacket.self)
+        for index in 0..<list.pointee.numPackets {
+            let dataOffset = MemoryLayout<MIDIPacket>.offset(of: \MIDIPacket.data)!
+            let bytes = UnsafeRawBufferPointer(start:UnsafeRawPointer(pointer).advanced(by:dataOffset),count:Int(pointer.pointee.length))
+            for byte in bytes {
+                if byte >= 0xF8 { continue }
+                if byte == 0xF0 { fragment = [byte] }
+                else if !fragment.isEmpty {
+                    fragment.append(byte)
+                    if byte == 0xF7 { messages.append(fragment); fragment = [] }
+                    else if fragment.count > 4096 { fragment = [] }
+                }
+            }
+            if index + 1 < list.pointee.numPackets { pointer = UnsafePointer(MIDIPacketNext(pointer)) }
+        }
+    }
+    func drain() -> [[UInt8]] {
+        lock.lock(); defer { lock.unlock() }
+        let result = messages; messages = []; return result
+    }
+}
+
+protocol KatanaDeviceIO {
+    func writeTemporary(_ blocks: [KatanaBlock]) throws
+    func verify(_ blocks: [KatanaBlock]) throws
+}
+
+final class KatanaTransport: KatanaDeviceIO {
+    private var client = MIDIClientRef()
+    private var output = MIDIPortRef()
+    private var destination = MIDIEndpointRef()
+    private let replies = MIDIReplies()
+    private(set) var device: UInt8 = 0
+
+    init() throws {
+        let status = MIDIClientCreateWithBlock(("Katana Workbench "+UUID().uuidString) as CFString,&client) { _ in }
+        guard status == noErr else { throw KatanaError.message("Cannot open MIDI (\(status)).") }
+        var input = MIDIPortRef()
+        let buffer = replies
+        let inputStatus = MIDIInputPortCreateWithBlock(client,"Katana replies" as CFString,&input) { list,_ in buffer.receive(list) }
+        guard inputStatus == noErr else { MIDIClientDispose(client); client = 0; throw KatanaError.message("Cannot listen to the amp.") }
+        for index in 0..<MIDIGetNumberOfSources() {
+            let source = MIDIGetSource(index)
+            if Self.name(source) == "KATANA" { MIDIPortConnectSource(input,source,nil) }
+        }
+        for index in 0..<MIDIGetNumberOfDestinations() {
+            let endpoint = MIDIGetDestination(index)
+            if Self.name(endpoint) == "KATANA" { destination = endpoint }
+        }
+        let outputStatus = MIDIOutputPortCreate(client,"Katana requests" as CFString,&output)
+        guard destination != 0, outputStatus == noErr else { MIDIClientDispose(client); client = 0; throw KatanaError.message("No main KATANA MIDI port. Power on the amp and connect USB.") }
+    }
+    deinit { if client != 0 { MIDIClientDispose(client) } }
+    static func name(_ endpoint: MIDIEndpointRef) -> String {
+        var value: Unmanaged<CFString>?
+        MIDIObjectGetStringProperty(endpoint,kMIDIPropertyDisplayName,&value)
+        return value?.takeRetainedValue() as String? ?? ""
+    }
+    private func send(_ bytes: [UInt8]) throws {
+        guard bytes.count <= 256 else { throw KatanaError.message("MIDI message is too large.") }
+        let storage = UnsafeMutableRawPointer.allocate(byteCount:1024,alignment:8)
+        defer { storage.deallocate() }
+        let list = storage.bindMemory(to:MIDIPacketList.self,capacity:1)
+        let packet = MIDIPacketListInit(list)
+        bytes.withUnsafeBufferPointer { buffer in
+            _ = MIDIPacketListAdd(list,1024,packet,0,bytes.count,buffer.baseAddress!)
+        }
+        guard MIDISend(output,destination,list) == noErr else { throw KatanaError.message("The MIDI send failed. Check USB.") }
+    }
+    func identify() throws -> String {
+        _ = replies.drain()
+        try send([0xF0,0x7E,0x7F,0x06,0x01,0xF7])
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval:0.02)
+            for message in replies.drain() {
+                if let model = AmpConnection.model(from:message) {
+                    guard message[10] == 5 else { throw KatanaError.message("Direct loading is verified only for Katana-50 MkII.") }
+                    device = message[2]; return model
+                }
+            }
+        }
+        throw KatanaError.message("The Katana did not answer. Check USB and amp power; close other amp editors and retry.")
+    }
+    func read(address:Int, count:Int) throws -> [UInt8] {
+        guard count > 0, count <= 128 else { throw KatanaError.message("Invalid read length.") }
+        _ = replies.drain()
+        try send(KatanaProtocol.message(device:device,command:0x11,address:address,data:KatanaProtocol.packed(count)))
+        let deadline = Date().addingTimeInterval(2)
+        var values: [Int:UInt8] = [:]
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval:0.02)
+            for message in replies.drain() {
+                if let (start,data) = try KatanaProtocol.response(message,device:device) {
+                    for (offset,value) in data.enumerated() where start+offset >= address && start+offset < address+count { values[start+offset] = value }
+                }
+            }
+            if values.count == count { return (address..<address+count).map { values[$0]! } }
+        }
+        throw KatanaError.message("Amp read timed out at \(String(address,radix:16)). Check USB before retrying.")
+    }
+    func snapshot(_ template: [KatanaBlock]) throws -> [KatanaBlock] {
+        try template.map { block in
+            var data: [UInt8] = []
+            for start in stride(from:0,to:block.data.count,by:128) { data += try read(address:block.address+start,count:min(128,block.data.count-start)) }
+            return KatanaBlock(key:block.key,address:block.address,data:data)
+        }
+    }
+    func writeTemporary(_ blocks: [KatanaBlock]) throws {
+        guard blocks.allSatisfy({ block in
+            block.address >= KatanaProtocol.temporary && block.address+block.data.count < KatanaProtocol.temporary+0x10000 && block.data.allSatisfy({ $0 < 128 })
+        }) else { throw KatanaError.message("Refused a write outside temporary tone memory.") }
+        for block in blocks {
+            for start in stride(from:0,to:block.data.count,by:128) {
+                let data = Array(block.data[start..<min(start+128,block.data.count)])
+                try send(KatanaProtocol.message(device:device,command:0x12,address:block.address+start,data:data))
+                Thread.sleep(forTimeInterval:0.08)
+            }
+        }
+    }
+    func verify(_ blocks: [KatanaBlock]) throws {
+        let actual = try snapshot(blocks)
+        guard actual == blocks else {
+            let differing = zip(actual,blocks).filter { $0 != $1 }.map { $1.key.replacingOccurrences(of:"UserPatch%",with:"") }
+            throw KatanaError.message("The amp did not retain these blocks: \(differing.joined(separator:", ")).")
+        }
+    }
+}

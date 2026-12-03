@@ -4,16 +4,25 @@ import CoreMIDI
 @MainActor
 final class AmpConnection: ObservableObject {
     @Published private(set) var status = "Amp not checked"
-    @Published private(set) var detail = "Check the amp before opening Tone Studio. Your local library works without USB."
+    @Published private(set) var detail = "Connect the Katana by USB, then load a downloaded tone directly here."
     @Published private(set) var checking = false
     @Published private(set) var ports: [String] = []
-    private var client = MIDIClientRef()
-    private var timeout: Task<Void, Never>?
-    private var generation = UUID()
+    @Published private(set) var currentName: String?
+    @Published private(set) var controls: [UInt8]?
+    @Published private(set) var effects: [String: Bool] = [:]
+    @Published private(set) var restoreURL: URL?
+    @Published var errorMessage: String?
+    private let session: KatanaSession
+    private let queue: DispatchQueue
+    private let backupFolder: URL
 
-    deinit {
-        timeout?.cancel()
-        if client != 0 { MIDIClientDispose(client) }
+    init(backupFolder: URL? = nil) {
+        let queue = DispatchQueue(label: "KatanaWorkbench.amp.operations")
+        self.queue = queue
+        self.session = KatanaSession(queue: queue)
+        self.backupFolder = backupFolder ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("KatanaWorkbench/Backups",isDirectory:true)
+        restoreURL = Self.latestBackup(in:self.backupFolder)
     }
 
     nonisolated static func model(from bytes: [UInt8]) -> String? {
@@ -24,82 +33,190 @@ final class AmpConnection: ObservableObject {
         return [0x05: "Katana-50 MkII", 0x06: "Katana-100 MkII", 0x07: "Katana-100/212 MkII", 0x08: "Katana Head MkII", 0x09: "Katana Artist MkII", 0x0A: "Katana-50 MkII EX", 0x0B: "Katana Artist MkII Head"][Int(bytes[10])]
     }
 
-    func check() {
+
+    private struct Result {
+        let name: String
+        let controls: [UInt8]
+        let message: String
+        var backup: URL?
+        var effects: [String: Bool] = [:]
+    }
+    nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
+    nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
+        var values: [String:Bool] = [:]
+        for (name,offset) in effectOffsets { values[name] = try wire.read(address:KatanaProtocol.temporary+KatanaProtocol.address(offset),count:1)[0] != 0 }
+        return values
+    }
+
+    private func perform(_ operation: @escaping (KatanaTransport) throws -> Result) {
         guard !checking else { return }
-        generation = UUID()
-        let attempt = generation
-        ports = (0..<MIDIGetNumberOfDestinations()).map { Self.name(MIDIGetDestination($0)) }
-            .filter { $0.uppercased().contains("KATANA") }
-        guard !ports.isEmpty else {
-            status = "No Katana MIDI port"
-            detail = "Power on the amp and connect USB, then Check amp again. If it stays missing, check the BOSS driver."
-            return
-        }
         checking = true
-        status = "Checking amp…"
-        detail = "Sending a read-only identity request. No tones or saved slots are changed."
-        let created = MIDIClientCreateWithBlock("Katana Workbench check" as CFString, &client) { _ in }
-        guard created == noErr else { finish("MIDI unavailable", "Could not create a MIDI client (\(created))."); return }
-        var input = MIDIPortRef()
-        let inputResult = MIDIInputPortCreateWithBlock(client, "Identity reply" as CFString, &input) { [weak self] packets, _ in
-            let offset = MemoryLayout<MIDIPacketList>.offset(of: \MIDIPacketList.packet)!
-            var pointer = UnsafeRawPointer(packets).advanced(by: offset).assumingMemoryBound(to: MIDIPacket.self)
-            for index in 0..<packets.pointee.numPackets {
-                let packet = pointer.pointee
-                let bytes = withUnsafeBytes(of: packet.data) { Array($0.prefix(Int(packet.length))) }
-                if let model = Self.model(from: bytes) {
-                    Task { @MainActor [weak self] in
-                        guard let self, self.checking, self.generation == attempt else { return }
-                        self.finish("\(model) responded", "USB/MIDI communication works. Tone Studio connection and audible playback still need separate verification.")
+        errorMessage = nil
+        status = "Working with amp…"
+        ports = (0..<MIDIGetNumberOfDestinations()).map { KatanaTransport.name(MIDIGetDestination($0)) }
+            .filter { $0.uppercased().contains("KATANA") }
+        let session = self.session
+        Task {
+            do {
+                let result: Result = try await withCheckedThrowingContinuation { continuation in
+                    queue.async {
+                        do { continuation.resume(returning:try operation(session.connect())) }
+                        catch { session.disconnect(); continuation.resume(throwing:error) }
                     }
                 }
-                if index + 1 < packets.pointee.numPackets { pointer = UnsafePointer(MIDIPacketNext(pointer)) }
+                currentName = result.name
+                controls = result.controls
+                effects = result.effects
+                status = "\(result.name) · verified on amp"
+                detail = result.message
+                if let url = result.backup { restoreURL = url }
+            } catch {
+                currentName = nil
+                controls = nil
+                effects = [:]
+                status = "Amp operation failed"
+                detail = error.localizedDescription
+                errorMessage = error.localizedDescription
+                restoreURL = Self.latestBackup(in:backupFolder)
             }
-        }
-        guard inputResult == noErr else { finish("MIDI input unavailable", "Could not listen for identity replies (\(inputResult))."); return }
-        for index in 0..<MIDIGetNumberOfSources() {
-            let source = MIDIGetSource(index)
-            if Self.name(source).uppercased().contains("KATANA") { MIDIPortConnectSource(input, source, nil) }
-        }
-        let destinations = (0..<MIDIGetNumberOfDestinations()).map { MIDIGetDestination($0) }
-        guard let destination = destinations.first(where: {
-            let name = Self.name($0).uppercased()
-            return name.contains("KATANA") && !name.contains("DAW")
-        }) ?? destinations.first(where: { Self.name($0).uppercased().contains("KATANA") }) else {
-            finish("Katana disconnected", "Reconnect USB and Check amp again."); return
-        }
-        var output = MIDIPortRef()
-        let outputResult = MIDIOutputPortCreate(client, "Identity request" as CFString, &output)
-        guard outputResult == noErr else { finish("MIDI output unavailable", "Could not send identity request (\(outputResult))."); return }
-        var list = MIDIPacketList()
-        let request: [UInt8] = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7]
-        let result = withUnsafeMutablePointer(to: &list) { pointer -> OSStatus in
-            let packet = MIDIPacketListInit(pointer)
-            request.withUnsafeBufferPointer { buffer in
-                _ = MIDIPacketListAdd(pointer, MemoryLayout<MIDIPacketList>.size, packet, 0, request.count, buffer.baseAddress!)
-            }
-            return MIDISend(output, destination, pointer)
-        }
-        guard result == noErr else { finish("MIDI send failed", "Identity request failed (\(result))."); return }
-        timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, let self, self.checking, self.generation == attempt else { return }
-            self.finish("Katana port found · no reply", "Check amp power and USB. Quit Tone Studio and retry this check once. A visible MIDI port alone does not prove the amp is responding.")
+            checking = false
         }
     }
 
-    private func finish(_ status: String, _ detail: String) {
-        self.status = status
-        self.detail = detail
-        checking = false
-        timeout?.cancel()
-        timeout = nil
-        if client != 0 { MIDIClientDispose(client); client = 0 }
+    func check() {
+        perform { wire in
+            _ = try wire.identify()
+            let name = try wire.read(address:KatanaProtocol.temporary,count:16)
+            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
+            return Result(name:String(decoding:name,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines),
+                controls:controls,message:"Read directly from Katana-50 MkII. No settings changed.",effects:try Self.effectState(wire))
+        }
     }
 
-    private static func name(_ object: MIDIObjectRef) -> String {
-        var value: Unmanaged<CFString>?
-        MIDIObjectGetStringProperty(object, kMIDIPropertyDisplayName, &value)
-        return value?.takeRetainedValue() as String? ?? "Unknown"
+    func load(_ bytes: Data, tone: Int) {
+        let folder = backupFolder
+        perform { wire in
+            let requested = try KatanaProtocol.blocks(from:bytes,tone:tone)
+            let target = KatanaProtocol.adaptedFor50(requested)
+            _ = try wire.identify()
+            let previous = try wire.snapshot(target)
+            let backup = try Self.save(previous,in:folder)
+            try Self.apply(target,previous:previous,wire:wire,backup:backup)
+            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
+            return Result(name:KatanaProtocol.name(in:target),controls:controls,
+                message:"Loaded into temporary memory and read back successfully. Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire))
+        }
+    }
+
+    func restore() {
+        guard let url = restoreURL else { return }
+        let folder = backupFolder
+        perform { wire in
+            let backup = try JSONDecoder().decode(KatanaBackup.self,from:Data(contentsOf:url))
+            try Self.validateBackup(backup)
+            _ = try wire.identify()
+            let previous = try wire.snapshot(backup.blocks)
+            let undo = try Self.save(previous,in:folder)
+            try Self.apply(backup.blocks,previous:previous,wire:wire,backup:undo)
+            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
+            return Result(name:backup.name,controls:controls,message:"Previous temporary tone restored and verified. Saved channels are unchanged.",backup:undo,effects:try Self.effectState(wire))
+        }
+    }
+
+    func setControl(offset:Int, value:Int) {
+        guard [18,20,21,22,23,24].contains(offset), (0...100).contains(value) else { return }
+        perform { wire in
+            _ = try wire.identify()
+            let address = KatanaProtocol.temporary+16+offset
+            let old = try wire.read(address:address,count:1)
+            let block = KatanaBlock(key:"control",address:address,data:[UInt8(value)])
+            do { try wire.writeTemporary([block]); try wire.verify([block]) }
+            catch {
+                let originalError = error
+                do { try wire.writeTemporary([KatanaBlock(key:"control",address:address,data:old)]); try wire.verify([KatanaBlock(key:"control",address:address,data:old)]) }
+                catch { throw KatanaError.message("Control change failed, and its previous value could not be restored: \(error.localizedDescription)") }
+                throw originalError
+            }
+            let name = try wire.read(address:KatanaProtocol.temporary,count:16)
+            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
+            return Result(name:String(decoding:name,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines),controls:controls,message:"Control change read back successfully. This changes only the temporary tone.",effects:try Self.effectState(wire))
+        }
+    }
+
+    func setEffect(_ name:String, enabled:Bool) {
+        guard let offset = Self.effectOffsets.first(where:{$0.0 == name})?.1 else { return }
+        perform { wire in
+            _ = try wire.identify()
+            let address = KatanaProtocol.temporary+KatanaProtocol.address(offset)
+            let previous = KatanaBlock(key:name,address:address,data:try wire.read(address:address,count:1))
+            let target = KatanaBlock(key:name,address:address,data:[enabled ? 1 : 0])
+            do { try wire.writeTemporary([target]); try wire.verify([target]) }
+            catch {
+                let failure = error
+                do { try wire.writeTemporary([previous]); try wire.verify([previous]) }
+                catch { throw KatanaError.message("Effect change failed and its previous switch state could not be restored.") }
+                throw failure
+            }
+            let nameBytes = try wire.read(address:KatanaProtocol.temporary,count:16)
+            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
+            return Result(name:String(decoding:nameBytes,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines),controls:controls,
+                message:"Effect switch read back successfully. This changes only the temporary tone.",effects:try Self.effectState(wire))
+        }
+    }
+
+    nonisolated static func apply(_ target:[KatanaBlock], previous:[KatanaBlock], wire:KatanaDeviceIO, backup:URL) throws {
+        do { try wire.writeTemporary(target); try wire.verify(target) }
+        catch {
+            let failure = error.localizedDescription
+            do { try wire.writeTemporary(previous); try wire.verify(previous) }
+            catch { throw KatanaError.message("Transfer failed and automatic restore could not be verified. Reconnect USB and use backup at \(backup.path). \(error.localizedDescription)") }
+            throw KatanaError.message("Transfer failed; the previous tone was restored and verified. \(failure)")
+        }
+    }
+
+    nonisolated private static func save(_ blocks:[KatanaBlock], in folder:URL) throws -> URL {
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let url = folder.appendingPathComponent("temporary-"+String(Int(Date().timeIntervalSince1970))+"-"+UUID().uuidString+".json")
+        let backup = KatanaBackup(createdAt:Date(),name:KatanaProtocol.name(in:blocks),blocks:blocks)
+        try JSONEncoder().encode(backup).write(to:url,options:.atomic)
+        let check = try JSONDecoder().decode(KatanaBackup.self,from:Data(contentsOf:url))
+        guard check.blocks == blocks else { throw KatanaError.message("Backup verification failed. Nothing was loaded.") }
+        return url
+    }
+
+    nonisolated static func validateBackup(_ backup:KatanaBackup) throws {
+        guard !backup.blocks.isEmpty, Set(backup.blocks.map(\.key)).count == backup.blocks.count else { throw KatanaError.message("Empty backup.") }
+        for block in backup.blocks {
+            guard let spec = KatanaProtocol.specifications.first(where:{ "UserPatch%"+$0.0 == block.key }),
+                  block.address == KatanaProtocol.temporary+KatanaProtocol.address(spec.1),
+                  spec.2.contains(block.data.count), block.data.allSatisfy({ $0 < 128 }) else { throw KatanaError.message("Backup contains invalid parameters. Nothing was sent.") }
+        }
+    }
+
+    nonisolated private static func latestBackup(in folder:URL) -> URL? {
+        guard let urls = try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.contentModificationDateKey]) else { return nil }
+        return urls.filter { $0.lastPathComponent.hasPrefix("temporary-") && $0.pathExtension == "json" }
+            .sorted {
+                let first = (try? $0.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let second = (try? $1.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return first > second
+            }.first
+    }
+}
+
+private final class KatanaSession: @unchecked Sendable {
+    private let queue: DispatchQueue
+    private var transport: KatanaTransport?
+    init(queue: DispatchQueue) { self.queue = queue }
+    func connect() throws -> KatanaTransport {
+        dispatchPrecondition(condition: .onQueue(queue))
+        if let transport { return transport }
+        let connection = try KatanaTransport()
+        transport = connection
+        return connection
+    }
+    func disconnect() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        transport = nil
     }
 }

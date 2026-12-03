@@ -11,10 +11,12 @@ struct SoundShelfView: View {
     let useInToneStudio: (ImportedLiveset) -> Void
 
     private var visibleImports: [ImportedLiveset] {
-        guard shelf == "all" else { return [] }
+        guard shelf == "all" || shelf == "favorites" else { return [] }
         return library.livesets.filter { item in
-            searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
+            let inShelf = shelf == "all" || library.favoriteIDs.contains("liveset:" + item.id)
+            let matches = searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
                 item.toneNames.contains { $0.localizedCaseInsensitiveContains(searchText) }
+            return inShelf && matches
         }
     }
 
@@ -42,7 +44,7 @@ struct SoundShelfView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
-                if shelf == "all" {
+                if shelf == "all" || shelf == "favorites" {
                     Text("\(visibleImports.count) downloaded · \(visiblePicks.count) catalogue")
                         .foregroundStyle(.secondary)
                 } else {
@@ -72,7 +74,7 @@ struct SoundShelfView: View {
                 ContentUnavailableView(
                     shelf == "favorites" ? "No favorites yet" : "No matching sounds",
                     systemImage: shelf == "favorites" ? "heart" : "magnifyingglass",
-                    description: Text(shelf == "favorites" ? "Use the heart on any sound to keep it here." : "Try another search term or shelf.")
+                    description: Text(shelf == "favorites" ? "Use the heart on a downloaded liveset or catalogue sound to keep it here." : "Try another search term or shelf.")
                 )
             } else {
                 ScrollViewReader { proxy in
@@ -119,7 +121,15 @@ struct SoundShelfView: View {
 
     private func importedCard(_ item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(item.filename).font(.headline)
+            HStack {
+                Text(item.filename).font(.headline)
+                Spacer()
+                Button { library.toggleFavorite("liveset:" + item.id) } label: {
+                    Image(systemName:library.favoriteIDs.contains("liveset:" + item.id) ? "heart.fill" : "heart")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(library.favoriteIDs.contains("liveset:" + item.id) ? "Remove liveset from favorites" : "Add liveset to favorites")
+            }
             Text("\(item.toneNames.count) \(item.toneNames.count == 1 ? "tone" : "tones") · Available locally · \(item.device)")
                 .font(.caption).foregroundStyle(.secondary)
             Text(item.toneNames.joined(separator: " · ")).font(.callout).lineLimit(2)

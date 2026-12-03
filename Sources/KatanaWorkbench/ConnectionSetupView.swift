@@ -1,47 +1,48 @@
 import SwiftUI
-import AppKit
 
 struct ConnectionSetupView: View {
     @ObservedObject var connection: AmpConnection
     let metalTest: ImportedLiveset?
-    let prepareTest: (ImportedLiveset) -> Void
-    let openStudio: () -> Void
+    let loadTest: (ImportedLiveset) -> Void
+    let showControls: () -> Void
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Connect & test").font(.largeTitle.bold())
-                Text("1. Check the amp").font(.title3.bold())
+            VStack(alignment:.leading,spacing:16) {
+                Text("Connect & play").font(.largeTitle.bold())
+                Text("Connect USB and power on your Katana. Workbench reads and loads tones directly; Tone Studio is optional.")
+                    .foregroundStyle(.secondary)
                 Text(connection.status).font(.headline)
-                Text(connection.detail).foregroundStyle(.secondary)
-                Button(connection.checking ? "Checking…" : "Check amp") { connection.check() }
-                    .disabled(connection.checking)
-                if !connection.ports.isEmpty {
-                    Text("MIDI ports: \(connection.ports.joined(separator: ", "))")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Last check only. Check again after disconnecting or changing USB.")
-                        .font(.caption).foregroundStyle(.secondary)
+                Text(connection.detail).font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Read amp") { connection.check() }
+                    Button("Amp controls",action:showControls)
+                    Button("Restore previous tone") { connection.restore() }
+                        .disabled(connection.restoreURL == nil)
                 }
+                .disabled(connection.checking)
                 Divider()
-                Text("2. Connect Tone Studio").font(.title3.bold())
-                Text("Open BOSS Tone Studio for KATANA MkII. Choose KATANA for both MIDI IN and MIDI OUT; avoid mixing it with KATANA DAW CTRL. A successful amp check above does not establish the editor connection.")
-                Button("Open Tone Studio", action: openStudio)
-                Text("If WRONG DEVICE returns with matching ports, stop repeating cable setup: the editor handshake needs diagnosis. On this Mac, the amp answered the identity request while Tone Studio still rejected it.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Divider()
-                Text("3. Audition a metal tone").font(.title3.bold())
+                Text("Metal test · 5150").font(.title2.bold())
                 if let metalTest {
-                    Text("Test: 5150 · High Gain Tones").font(.headline)
-                    Text("Prepare this file, import it in Tone Studio’s Librarian, then select 5150 to audition. Keep MASTER low for the first strum, then raise it comfortably. Do not press WRITE until you have backed up any saved slot you plan to replace.")
-                    Button("Prepare 5150 test") { prepareTest(metalTest) }
+                    Text("Load the 5150 tone from High Gain Tones. Workbench first backs up the current temporary tone, transfers the preset, then reads it back to verify. A failed transfer triggers a verified restore.")
+                    Button(connection.checking ? "Working…" : "Load 5150 on amp") { loadTest(metalTest) }
                         .buttonStyle(.borderedProminent)
+                        .disabled(connection.checking)
                 } else {
-                    Text("Import the MkII High Gain Tones liveset to use our 5150 test. You can also choose any downloaded tone in My livesets.")
+                    Text("Import High Gain Tones.tsl to use this shortcut, or select another tone in My livesets.")
                 }
-                Text("Acceptance: hear the selected tone through the Katana, then verify it survives a power cycle only after saving it to an agreed, backed-up slot. This test has not passed yet.")
+                Text("Start with MASTER low, play, then raise it comfortably. Loading changes the current sound immediately. Saved channels are untouched; this temporary tone is lost when another channel is selected or the amp is powered off.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let url = connection.restoreURL {
+                    Text("Previous tone backup: \(url.lastPathComponent)")
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Divider()
+                Text("Scope").font(.headline)
+                Text("Direct loading and controls are verified for Katana-50 MkII. Presets for other generations are rejected. Send/Return is disabled during transfer because this model has no effects loop. Saving to amp slots, detailed effect parameters and automatic audio recording still need implementation and verification.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth:.infinity,alignment:.leading)
         }
     }
 }
