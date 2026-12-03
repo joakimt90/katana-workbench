@@ -48,7 +48,7 @@ final class AmpConnection: ObservableObject {
         return values
     }
 
-    private func perform(_ operation: @escaping (KatanaTransport) throws -> Result) {
+    private func perform(reportErrors: Bool = true, _ operation: @escaping (KatanaTransport) throws -> Result) {
         guard !checking else { return }
         checking = true
         errorMessage = nil
@@ -74,17 +74,17 @@ final class AmpConnection: ObservableObject {
                 currentName = nil
                 controls = nil
                 effects = [:]
-                status = "Amp operation failed"
+                status = reportErrors ? "Amp operation failed" : "Offline · connect USB, then Check amp"
                 detail = error.localizedDescription
-                errorMessage = error.localizedDescription
+                errorMessage = reportErrors ? error.localizedDescription : nil
                 restoreURL = Self.latestBackup(in:backupFolder)
             }
             checking = false
         }
     }
 
-    func check() {
-        perform { wire in
+    func check(reportErrors: Bool = true) {
+        perform(reportErrors: reportErrors) { wire in
             _ = try wire.identify()
             let name = try wire.read(address:KatanaProtocol.temporary,count:16)
             let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)

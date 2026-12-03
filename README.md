@@ -4,11 +4,11 @@ A native macOS preset library and direct USB/MIDI controller for Joakim's BOSS K
 
 ## Use
 
-Connect USB and power on the amp. Open the app: it reads the current tone automatically. Under **My livesets**, select a liveset and a tone, then **Load selected on amp**. Workbench backs up the current temporary tone, transfers the selected preset, and reads every transferred block back before reporting success. Start with MASTER low, then raise it comfortably while playing.
+Connect USB and power on the amp. Open the app: it reads the current tone automatically. When disconnected, the library stays usable with an inline Offline status; explicit amp actions still report errors. Under **My livesets**, select a liveset and a tone, then **Load selected on amp**. Workbench backs up the current temporary tone, transfers the selected preset, and reads every transferred block back before reporting success. Start with MASTER low, then raise it comfortably while playing.
 
 **Amp controls** offers gain, bass, middle, treble, presence, channel volume and on/off switches for Booster, MOD, FX, Delay and Reverb. Slider changes are sent when editing ends; each change is read back. **Restore previous tone** restores the most recent pre-transfer snapshot, verifies it, and keeps an undo snapshot of the tone it replaced. Saved channel memory is not written.
 
-**All sounds** shows downloaded livesets first, then 26 curated BOSS Tone Exchange listings (10 metal, 8 fuzz, 8 distortion). **Import downloaded .tsl…** starts in Downloads, validates the device family and copies the file into the managed library. Search includes imported filenames and tone names. Favorites includes downloaded livesets and catalogue listings. The Metal/Fuzz/Distortion shelves currently filter catalogue listings, not imported tones.
+**All sounds** shows downloaded livesets first, then 26 curated BOSS Tone Exchange listings (10 metal, 8 fuzz, 8 distortion). **Import compatible downloads** checks the top-level Downloads folder, validates the MkII device family and every tone’s transfer blocks, and copies compatible files into the managed library. Its receipt lists added, duplicate and skipped files. **Choose .tsl files…** supports manual selection. Search includes imported filenames and tone names. Favorites includes downloaded livesets and catalogue listings. The Metal/Fuzz/Distortion shelves currently filter catalogue listings, not imported tones.
 
 Ten catalogue listings offer external creator demos. Attach your own audio to a catalogue listing for local playback. These recordings are illustrative and not verified recordings of each preset. Source downloads require a Roland account; presets and creator audio are not redistributed in the app. Seven official Tone Central collection links remain in the sidebar. Original imported files export byte-for-byte intact. The optional **Prepare for Tone Studio…** action remains for workflows Workbench does not implement.
 
@@ -27,7 +27,7 @@ Run `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/katana-workbench/
 | Effect switches | Booster on → off → on verified via UI and amp readback; all five switch states read from the amp |
 | Repeated operations | Shared session survived load, repeated control changes, read and restore. Initial per-operation MIDI-client reopening failed and was replaced |
 | Library preservation | Import, export, favorites and attached-audio regression tests pass |
-| Tests | 12 passed, 0 failed, 0 skipped in Xcode's result summary |
+| Tests | 13 tests pass, including batch import, duplicate handling, rejection of a malformed second tone and preservation of source files |
 
 Older 22-block and newer 31-block livesets were both exercised on hardware. The status block is read-only and excluded from transfer, matching the vendor's exclusion. The Katana-50 MkII has no Send/Return loop: its switch is explicitly set off during transfer; the imported source file is unchanged. No other parameter differences are ignored. Missing blocks in older files remain untouched, matching the bounded transfer footprint.
 
@@ -49,7 +49,7 @@ These are not presented as working controls. The next hardware milestone is back
 
 User data lives in `/Users/joakimthomter/Library/Application Support/KatanaWorkbench`. Imported originals use content hashes. `Backups/temporary-*.json` are recovery snapshots, kept across app restarts; `Transfers/` contains named copies for optional external handoff; `Samples/` contains copied recordings. Automatic deletion is not performed. A failed transfer attempts restore through the same transport; if that also fails, the error retains the backup path and does not claim recovery.
 
-`local-presets/` is a private, Git-ignored project copy of nine downloads with source paths and checksums in `manifest.json`. Five MkII livesets were imported earlier: High Gain Tones (8 tones), Modern Metal (6), Orange Amps (8), BLACK METAL!! (3), Growling riff (1). The other copies declare Gen3 or GT and were not imported. Downloads remain untouched. New downloads are imported explicitly, not swept automatically.
+`local-presets/` is a private, Git-ignored project copy of nine downloads with source paths and checksums in `manifest.json`. Five MkII livesets were imported earlier: High Gain Tones (8 tones), Modern Metal (6), Orange Amps (8), BLACK METAL!! (3), Growling riff (1). The other copies declare Gen3 or GT and were not imported. Downloads remain untouched. The latest explicit Downloads import added Diverse Metal Tones (10 tones), bringing the managed library to six livesets / 36 tones. Eight current downloads target Gen3, GT or WAZA-AIR and were skipped. Imports run only when requested; there is no background download sweep. Third-party files stay in the private user library rather than the Git repository.
 
 ## Hardware proof and sources
 

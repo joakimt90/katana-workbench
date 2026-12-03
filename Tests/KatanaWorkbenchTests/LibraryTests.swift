@@ -3,6 +3,46 @@ import XCTest
 @testable import KatanaWorkbench
 
 final class LibraryTests: XCTestCase {
+    func testDownloadsBatchValidatesAllTonesAndPreservesOriginals() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let downloads = folder.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        var params: [String: [String]] = [:]
+        for (name, _, sizes) in KatanaProtocol.specifications {
+            params["UserPatch%" + name] = Array(repeating: "00", count: sizes.last!)
+        }
+        params["UserPatch%PatchName"] = Array("BATCH METAL     ".utf8).map { String(format: "%02X", $0) }
+        let valid = try JSONSerialization.data(withJSONObject: ["device": "KATANA MkII", "data": [[["paramSet": params]]]])
+        let source = downloads.appendingPathComponent("metal.tsl")
+        try valid.write(to: source)
+        try valid.write(to: downloads.appendingPathComponent("duplicate.tsl"))
+        let other = Data("{\"device\":\"KATANA Gen3\",\"data\":[]}".utf8)
+        try other.write(to: downloads.appendingPathComponent("gen3.tsl"))
+        var broken = params
+        broken["UserPatch%Patch_0"]![0] = "FF"
+        let mixed = try JSONSerialization.data(withJSONObject: ["device": "KATANA MkII", "data": [[["paramSet": params], ["paramSet": broken]]]])
+        try mixed.write(to: downloads.appendingPathComponent("broken-second-tone.tsl"))
+        try valid.write(to: downloads.appendingPathComponent("ignore.txt"))
+        let store = await LibraryStore(folder: folder.appendingPathComponent("library"))
+        await store.importDownloads(in: downloads)
+        let items = await store.livesets
+        let report = await store.downloadImportReport
+        XCTAssertEqual(items.count, 1)
+        XCTAssertTrue(report?.contains("1 added · 1 already in library · 2 skipped") == true)
+        XCTAssertTrue(report?.contains("gen3.tsl") == true)
+        XCTAssertTrue(report?.contains("broken-second-tone.tsl") == true)
+        let importedURL = await store.originalURL(for: try XCTUnwrap(items.first))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(importedURL)), valid)
+        XCTAssertEqual(try Data(contentsOf: source), valid)
+        await store.importDownloads(in: downloads)
+        let repeatReport = await store.downloadImportReport
+        XCTAssertTrue(repeatReport?.contains("0 added · 2 already in library · 2 skipped") == true)
+        let reopened = await LibraryStore(folder: folder.appendingPathComponent("library"))
+        let restored = await reopened.livesets
+        XCTAssertEqual(restored, items)
+    }
+
     func testImportPersistsAndExportsExactBytes() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -110,13 +110,30 @@ struct ContentView: View {
             .padding(10)
             .background(.bar)
         }
-        .task { connection.check() }
+        .task { connection.check(reportErrors: false) }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
         .onChange(of: selection) { _, newSelection in
             selectedTone = nil
             searchText = ""
+        }
+        .sheet(isPresented: Binding(
+            get: { library.downloadImportReport != nil },
+            set: { if !$0 { library.downloadImportReport = nil } }
+        )) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Download import").font(.title2.bold())
+                ScrollView {
+                    Text(library.downloadImportReport ?? "")
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("Done") { library.downloadImportReport = nil }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(24)
+            .frame(width: 620, height: 420)
         }
         .alert("Workbench issue", isPresented: Binding(
             get: { library.errorMessage != nil || connection.errorMessage != nil },

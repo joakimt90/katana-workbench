@@ -10,6 +10,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var favoriteIDs: Set<String> = []
     @Published private(set) var sampleFiles: [String: String] = [:]
     @Published var errorMessage: String?
+    @Published var downloadImportReport: String?
 
     private let folder: URL
     private var canWrite = true
@@ -44,7 +45,43 @@ final class LibraryStore: ObservableObject {
         errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
 
-    private func importFile(_ url: URL) throws {
+    func importDownloads(in directory: URL? = nil) {
+        guard canWrite else {
+            errorMessage = "Library index could not be read. Import is paused to protect the existing files."
+            return
+        }
+        do {
+            let directory = directory ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let files = try FileManager.default.contentsOfDirectory(at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+                .filter { $0.pathExtension.lowercased() == "tsl" &&
+                    (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            var added = 0
+            var duplicates = 0
+            var skipped: [String] = []
+            for file in files {
+                do {
+                    let bytes = try Data(contentsOf: file)
+                    let inspection = try TSLInspector.inspect(bytes)
+                    for tone in inspection.toneNames.indices {
+                        _ = try KatanaProtocol.blocks(from: bytes, tone: tone)
+                    }
+                    if try importFile(file) { added += 1 } else { duplicates += 1 }
+                } catch {
+                    skipped.append("\(file.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            downloadImportReport = files.isEmpty ? "No .tsl files found in \(directory.path)." :
+                "\(added) added · \(duplicates) already in library · \(skipped.count) skipped.\nOriginal downloads were preserved." +
+                (skipped.isEmpty ? "" : "\n\nSkipped files:\n" + skipped.joined(separator: "\n"))
+        } catch {
+            errorMessage = "Could not read Downloads: \(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    private func importFile(_ url: URL) throws -> Bool {
         guard url.pathExtension.lowercased() == "tsl" else { throw TSLInspectionError.invalidFormat }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -56,7 +93,7 @@ final class LibraryStore: ObservableObject {
             if !FileManager.default.fileExists(atPath: fileURL.path) {
                 try bytes.write(to: fileURL, options: .atomic)
             }
-            return
+            return false
         }
         try bytes.write(to: fileURL, options: .atomic)
         let item = ImportedLiveset(id: digest, filename: url.lastPathComponent, device: inspected.device, toneNames: inspected.toneNames, importedAt: Date())
@@ -65,6 +102,7 @@ final class LibraryStore: ObservableObject {
         do {
             try saveIndex(livesets: updated, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles)
             livesets = updated
+            return true
         } catch {
             try? FileManager.default.removeItem(at: fileURL)
             throw error

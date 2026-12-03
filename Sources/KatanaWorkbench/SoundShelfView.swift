@@ -53,8 +53,13 @@ struct SoundShelfView: View {
                 }
             }
             if shelf == "all" {
-                Button("Import downloaded .tsl…") { library.showImportPanel() }
-                    .buttonStyle(.borderedProminent)
+                HStack {
+                    Button("Import compatible downloads") { library.importDownloads() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Choose .tsl files…") { library.showImportPanel() }
+                }
+                Text("Copies compatible MkII files from Downloads into your library. Originals stay in Downloads.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")
                 .font(.callout).foregroundStyle(.secondary)
