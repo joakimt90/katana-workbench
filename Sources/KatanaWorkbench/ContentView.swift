@@ -27,7 +27,7 @@ struct ContentView: View {
                         .tag("shelf:favorites")
                 }
                 Section("Amp") {
-                    Label("Connect & test", systemImage: "cable.connector")
+                    Label("Connection", systemImage: "cable.connector")
                         .tag("amp:connect")
                     Label("Amp controls", systemImage: "slider.horizontal.3")
                         .tag("amp:controls")
@@ -181,12 +181,12 @@ struct ContentView: View {
 
     private var ampSetup: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Amp slots & FS-6").font(.largeTitle.bold())
+            Text("Slots & FS-6").font(.largeTitle.bold())
             Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once. Workbench loads into temporary memory; writing these saved slots is not implemented yet.")
                 .foregroundStyle(.secondary)
             slotGuide
-            Button("Connect & test") { selection = "amp:connect" }
-            Text("Use Connect & test to read the amp and load a metal tone directly. Tone Studio remains optional for functions Workbench does not yet provide.")
+            Button("Connection") { selection = "amp:connect" }
+            Text("Use Connection to read the amp and load a metal tone directly. Tone Studio remains optional for functions Workbench does not yet provide.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -203,6 +203,11 @@ private struct NowPlayingBar: View {
         return name.isEmpty ? "Unnamed tone" : name
     }
 
+    private var restoreTitle: String {
+        guard let name = connection.restoreName else { return "Restore previous tone" }
+        return "Restore \(name)" + (connection.restoreDate.map { " · \(AmpConnection.backupStamp($0))" } ?? "")
+    }
+
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: "speaker.wave.2")
@@ -213,17 +218,19 @@ private struct NowPlayingBar: View {
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                     .help(tone)
-                Text(connection.checking ? "Working with amp…" : connected ? "Katana connected" : connection.status)
+                    .accessibilityLabel("Now playing · \(tone)")
+                Text(connection.stateLine)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .help("Workbench checks the amp automatically.")
+                    .help(connection.stateLine)
+                    .accessibilityLabel(connection.stateLine)
             }
             Spacer(minLength: 8)
             Toggle("Keep volume", isOn: $connection.keepVolume)
                 .disabled(connection.checking)
                 .help("Preserve channel volume when loading a preset. Gain and effects can still change loudness.")
-            Button("Restore previous tone") { connection.restore() }
+            Button(restoreTitle) { connection.restore() }
                 .disabled(!connected || connection.restoreURL == nil || connection.checking)
                 .help("Restore the previous temporary tone, including its volume.")
             Menu {

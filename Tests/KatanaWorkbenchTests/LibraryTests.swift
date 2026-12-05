@@ -229,4 +229,53 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: storedURL.path))
         XCTAssertEqual(try Data(contentsOf: source), wav)
     }
+
+    func testConnectionIssueNamesCauseAndNextStepForEveryAmpFailure() {
+        let cases: [(String, ConnectionIssue)] = [
+            ("No main KATANA MIDI port. Power on the amp and connect USB.", .unplugged),
+            ("Multiple KATANA MIDI ports found. Connect one Katana at a time.", .multipleAmps),
+            ("Direct loading is verified only for Katana-50 MkII.", .wrongModel),
+            ("The Katana did not answer. Check USB and amp power; close other amp editors and retry.", .noAnswer),
+            ("Amp read timed out at c000010. Check USB before retrying.", .noAnswer),
+            ("Cannot open MIDI (123).", .midi),
+            ("Transfer failed; the previous tone was restored and verified. The amp did not retain these blocks: Patch_0.", .loadFailed(restored: true)),
+            ("Transfer failed and automatic restore could not be verified. Reconnect USB and use backup at /tmp/recovery.json.", .loadFailed(restored: false)),
+            ("The amp did not retain these blocks: control.", .controlFailed(restored: true)),
+            ("Control change failed, and its previous value could not be restored: The amp did not retain these blocks: control.", .controlFailed(restored: false)),
+            ("Could not preserve channel volume. Nothing was loaded.", .refused),
+            ("This tone is incomplete. No data was sent.", .refused),
+            ("Something new.", .other)
+        ]
+        for (message, expected) in cases {
+            XCTAssertEqual(ConnectionIssue(message: message), expected, message)
+            XCTAssertTrue(expected.line.contains(" · "), expected.line)
+        }
+    }
+
+    @MainActor
+    func testConnectionNamesTheRestoreToneAndStaysAsleepUntilTheAmpAnswers() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let created = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 14, minute: 27)))
+        let backups = [
+            (folder.appendingPathComponent("temporary-1.json"), "5150", created.addingTimeInterval(-600)),
+            (folder.appendingPathComponent("temporary-2.json"), "Modern Brown", created)
+        ]
+        for (url, name, date) in backups {
+            try JSONEncoder().encode(KatanaBackup(createdAt: date, name: name, blocks: [])).write(to: url)
+        }
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let connection = AmpConnection(backupFolder: folder, preferences: preferences)
+        XCTAssertEqual(connection.restoreURL?.lastPathComponent, "temporary-2.json")
+        XCTAssertEqual(connection.restoreName, "Modern Brown")
+        XCTAssertEqual(connection.restoreDate?.timeIntervalSince1970 ?? 0, created.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(try AmpConnection.backupSummary(at: backups[0].0).name, "5150")
+        XCTAssertNil(connection.issue)
+        XCTAssertNil(connection.notice)
+        XCTAssertFalse(connection.canLoad)
+        XCTAssertEqual(connection.stateLine, "Amp not checked")
+        XCTAssertEqual(AmpConnection.backupStamp(created, now: created.addingTimeInterval(60)), "14:27")
+        XCTAssertEqual(AmpConnection.backupStamp(created, now: created.addingTimeInterval(26 * 3600)), "5 Dec 14:27")
+    }
 }

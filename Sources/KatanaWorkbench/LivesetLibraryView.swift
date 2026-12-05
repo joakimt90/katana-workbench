@@ -87,9 +87,9 @@ struct LivesetLibraryView: View {
     private var landing: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Livesets").font(.largeTitle.bold())
+                Text(mode == .tones ? "All tones" : "Livesets").font(.largeTitle.bold())
                 Spacer()
-                Text(toneCount(allTones.count)).foregroundStyle(.secondary)
+                Text("\(library.livesets.count) \(library.livesets.count == 1 ? "liveset" : "livesets") · \(toneCount(allTones.count))").foregroundStyle(.secondary)
                 Menu("Import") {
                     Button("Import from Tone_files") { library.importToneFolder() }
                     Button("Import downloads") { library.importDownloads() }
@@ -108,6 +108,7 @@ struct LivesetLibraryView: View {
                 .frame(width: 180)
                 TextField("Search livesets and tones", text: $query)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Search livesets and tones")
             }
             if mode == .tones {
                 allTonesView
@@ -266,7 +267,7 @@ struct LivesetLibraryView: View {
                 Image(systemName: favorite ? "heart.fill" : "heart").foregroundStyle(favorite ? Color.red : .secondary)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(favorite ? "Remove liveset from favorites" : "Add liveset to favorites")
+            .accessibilityLabel("\(favorite ? "Remove" : "Add") \(library.displayName(for: item)) \(favorite ? "from" : "to") favorites")
         }
     }
 
@@ -304,6 +305,7 @@ struct LivesetLibraryView: View {
                         Button("Export original .tsl…") { library.showExportPanel(for: item) }
                         Button("Prepare for Tone Studio…") { prepareHandoff(item, chosen?.name) }
                     }
+                    .fixedSize()
                 }
                 if let collection {
                     Button("Edit collection…") {
@@ -316,6 +318,7 @@ struct LivesetLibraryView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .fixedSize()
                     .accessibilityLabel("Collection actions")
                 }
             }
@@ -327,7 +330,7 @@ struct LivesetLibraryView: View {
                     if let chosen { loadTone(chosen.item, chosen.index) }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(chosen == nil || connection.checking)
+                .disabled(chosen == nil || !connection.canLoad)
             }
             ScrollView {
                 LazyVStack(spacing: 4) {
@@ -404,9 +407,10 @@ struct LivesetLibraryView: View {
             .fixedSize()
             .accessibilityLabel("Change category for \(tone.name)")
             .help("Change category")
-            Button("Load on amp") { loadTone(tone.item, tone.index) }
-                .disabled(connection.checking)
-                .accessibilityLabel("Load \(tone.name) on amp")
+                Button("Load on amp") { loadTone(tone.item, tone.index) }
+                    .disabled(!connection.canLoad)
+                    .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(tone.name) on the amp")
+                    .accessibilityLabel("Load \(tone.name) on amp")
         }
         .controlSize(.small)
     }
@@ -446,6 +450,7 @@ struct LivesetLibraryView: View {
             }
         }
         .help(tone.item.filename)
+        .accessibilityLabel(showName ? "\(tone.name), from \(source)" : tone.name)
     }
 
     private func tones(_ item: ImportedLiveset) -> [Tone] {

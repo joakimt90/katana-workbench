@@ -12,6 +12,10 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var controls: [UInt8]?
     @Published private(set) var effects: [String: Bool] = [:]
     @Published private(set) var restoreURL: URL?
+    @Published private(set) var restoreName: String?
+    @Published private(set) var restoreDate: Date?
+    @Published private(set) var issue: ConnectionIssue?
+    @Published private(set) var notice: String?
     @Published var errorMessage: String?
     @Published var keepVolume: Bool {
         didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
@@ -32,10 +36,40 @@ final class AmpConnection: ObservableObject {
         self.session = KatanaSession(queue: queue)
         self.backupFolder = backupFolder ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("KatanaWorkbench/Backups",isDirectory:true)
-        restoreURL = Self.latestBackup(in:self.backupFolder)
+        setRestore(Self.latestBackup(in: self.backupFolder))
     }
 
     deinit { monitorTask?.cancel() }
+
+    var canLoad: Bool { currentName != nil && !checking }
+
+    var stateLine: String {
+        if checking { return "Working with amp…" }
+        if let issue { return issue.line }
+        if let notice { return notice }
+        return currentName != nil ? "Katana connected" : status
+    }
+
+    private func setRestore(_ url: URL?) {
+        restoreURL = url
+        let summary = url.flatMap { try? Self.backupSummary(at: $0) }
+        restoreName = summary?.name
+        restoreDate = summary?.createdAt
+    }
+
+    nonisolated static func backupSummary(at url: URL) throws -> (name: String, createdAt: Date) {
+        let backup = try JSONDecoder().decode(KatanaBackup.self, from: Data(contentsOf: url))
+        return (backup.name, backup.createdAt)
+    }
+
+    nonisolated static func backupStamp(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let parts = calendar.dateComponents([.day, .month, .hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        guard !calendar.isDate(date, inSameDayAs: now) else { return time }
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        return "\(parts.day ?? 0) \(months[(parts.month ?? 1) - 1]) \(time)"
+    }
 
     nonisolated static func model(from bytes: [UInt8]) -> String? {
         guard bytes.count >= 15,
@@ -53,6 +87,7 @@ final class AmpConnection: ObservableObject {
         var backup: URL?
         var effects: [String: Bool] = [:]
         var newConnection = false
+        var notice: String? = nil
     }
     nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
     nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
@@ -74,6 +109,8 @@ final class AmpConnection: ObservableObject {
             operationID = UUID()
             checking = true
             errorMessage = nil
+            issue = nil
+            notice = nil
             status = "Working with amp…"
         }
         let id = operationID
@@ -102,7 +139,13 @@ final class AmpConnection: ObservableObject {
                     status = "\(result.name) · verified on amp"
                     detail = result.message
                 }
-                if let url = result.backup { restoreURL = url }
+                if let url = result.backup { setRestore(url) }
+                if issue != nil { issue = nil }
+                if automatic {
+                    if !sameTone || result.newConnection { notice = nil }
+                } else {
+                    notice = result.notice
+                }
             } catch {
                 guard id == operationID else { return }
                 loadedToneID = nil
@@ -110,7 +153,10 @@ final class AmpConnection: ObservableObject {
                 controls = nil
                 effects = [:]
                 detail = error.localizedDescription
-                if !automatic { restoreURL = Self.latestBackup(in: backupFolder) }
+                notice = nil
+                if !automatic { setRestore(Self.latestBackup(in: backupFolder)) }
+                let failure = ConnectionIssue(message: error.localizedDescription)
+                if issue != failure { issue = failure }
                 status = reportErrors ? "Amp operation failed" : "Offline · reconnecting automatically"
                 if reportErrors { errorMessage = error.localizedDescription }
             }
@@ -154,12 +200,14 @@ final class AmpConnection: ObservableObject {
             _ = try wire.identify()
             let previous = try wire.snapshot(adapted)
             let target = try KatanaProtocol.preservingChannelVolume(adapted, from: previous, enabled: preserveVolume)
-            let volumeMessage = preserveVolume ? " Channel volume kept at \(target.first { $0.key == "UserPatch%Patch_0" }!.data[KatanaProtocol.channelVolumeOffset])." : " Preset channel volume applied."
+            let keptVolume = preserveVolume ? target.first { $0.key == "UserPatch%Patch_0" }!.data[KatanaProtocol.channelVolumeOffset] : nil
+            let volumeMessage = keptVolume.map { " Channel volume kept at \($0)." } ?? " Preset channel volume applied."
             let backup = try Self.save(previous,in:folder)
             try Self.apply(target,previous:previous,wire:wire,backup:backup)
             let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
             return Result(name:KatanaProtocol.name(in:target),controls:controls,
-                message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire))
+                message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire),
+                notice:keptVolume.map { "Loaded · volume kept at \($0)" } ?? "Loaded · preset volume applied")
         }
     }
 
@@ -174,7 +222,7 @@ final class AmpConnection: ObservableObject {
             let undo = try Self.save(previous,in:folder)
             try Self.apply(backup.blocks,previous:previous,wire:wire,backup:undo)
             let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
-            return Result(name:backup.name,controls:controls,message:"Previous temporary tone restored and verified. Saved channels are unchanged.",backup:undo,effects:try Self.effectState(wire))
+            return Result(name:backup.name,controls:controls,message:"Previous temporary tone restored and verified. Saved channels are unchanged.",backup:undo,effects:try Self.effectState(wire),notice:"Previous tone restored")
         }
     }
 
@@ -277,5 +325,47 @@ private final class KatanaSession: @unchecked Sendable {
     func disconnect() {
         dispatchPrecondition(condition: .onQueue(queue))
         transport = nil
+    }
+}
+
+enum ConnectionIssue: Equatable {
+    case unplugged, multipleAmps, wrongModel, noAnswer, midi, refused, other
+    case loadFailed(restored: Bool), controlFailed(restored: Bool)
+
+    init(message: String) {
+        let rules: [(String, Self)] = [
+            ("Transfer failed and automatic restore could not be verified", .loadFailed(restored: false)),
+            ("Transfer failed", .loadFailed(restored: true)),
+            ("Control change failed", .controlFailed(restored: false)),
+            ("Effect change failed", .controlFailed(restored: false)),
+            ("The amp did not retain", .controlFailed(restored: true)),
+            ("Could not preserve channel volume", .refused), ("Backup verification failed", .refused),
+            ("Empty backup", .refused), ("Backup contains invalid", .refused), ("Refused a write outside", .refused),
+            ("Load requires a Katana", .refused), ("The selected tone is missing", .refused),
+            ("This preset contains unsupported", .refused), ("Invalid parameter bytes", .refused),
+            ("This tone is incomplete", .refused),
+            ("No main KATANA MIDI port", .unplugged), ("Multiple KATANA MIDI ports", .multipleAmps),
+            ("Direct loading is verified only", .wrongModel),
+            ("The Katana did not answer", .noAnswer), ("Amp read timed out", .noAnswer),
+            ("The MIDI send failed", .noAnswer), ("The amp returned a bad MIDI checksum", .noAnswer),
+            ("Cannot open MIDI", .midi), ("Cannot listen", .midi), ("Cannot connect to the KATANA", .midi)
+        ]
+        self = rules.first { message.hasPrefix($0.0) }?.1 ?? .other
+    }
+
+    var line: String {
+        switch self {
+        case .unplugged: "Amp not found · plug in USB and switch the amp on"
+        case .multipleAmps: "Two KATANA devices found · connect one"
+        case .wrongModel: "Wrong amp · Workbench loads only on a Katana-50 MkII"
+        case .noAnswer: "Amp not answering · close Tone Studio, then re-plug USB"
+        case .midi: "MIDI problem · quit and reopen Workbench, then re-plug USB"
+        case .refused: "Nothing was sent · open Connection for details"
+        case .loadFailed(true): "Load failed · previous tone restored"
+        case .loadFailed(false): "Load failed · restore not verified · open Connection for the backup"
+        case .controlFailed(true): "Change failed · previous value restored"
+        case .controlFailed(false): "Change failed · restore not verified · open Connection"
+        case .other: "Amp problem · open Connection for details"
+        }
     }
 }

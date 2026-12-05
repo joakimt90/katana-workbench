@@ -91,6 +91,7 @@ struct SoundShelfView: View {
                 } label: {
                     Label("BOSS Tone Central collections", systemImage: "music.note.list")
                 }
+                .fixedSize()
                 .controlSize(.small)
                 .help("Open official collections on BOSS Tone Central. Tone Studio handles their downloads.")
             }
@@ -98,6 +99,7 @@ struct SoundShelfView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find sounds or creators", text: $searchText)
                     .textFieldStyle(.plain)
+                    .accessibilityLabel("Find sounds or creators")
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
@@ -183,7 +185,8 @@ struct SoundShelfView: View {
                 Label("On amp", systemImage: "speaker.wave.2").font(.caption)
             }
             Button("Load on amp") { loadTone(item, index) }
-                .disabled(connection.checking)
+                .disabled(!connection.canLoad)
+                .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(item.toneNames[index]) on the amp")
                 .accessibilityLabel("Load \(item.toneNames[index]) on amp")
             ToneFavoriteButton(library: library, item: item, index: index)
         }
@@ -200,7 +203,7 @@ struct SoundShelfView: View {
                     Image(systemName:library.favoriteIDs.contains("liveset:" + item.id) ? "heart.fill" : "heart")
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(library.favoriteIDs.contains("liveset:" + item.id) ? "Remove liveset from favorites" : "Add liveset to favorites")
+                .accessibilityLabel(library.favoriteIDs.contains("liveset:" + item.id) ? "Remove \(library.displayName(for: item)) from favorites" : "Add \(library.displayName(for: item)) to favorites")
             }
             Text("\(item.toneNames.count) \(item.toneNames.count == 1 ? "tone" : "tones") · Available locally · \(item.device)")
                 .font(.caption).foregroundStyle(.secondary)

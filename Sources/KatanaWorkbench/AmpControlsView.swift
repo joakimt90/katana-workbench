@@ -5,7 +5,7 @@ struct AmpControlsView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("Amp controls").font(.title2.bold())
-            Text(connection.status).font(.headline)
+            Text(connection.issue?.line ?? connection.status).font(.headline)
             Text(connection.detail).font(.callout).foregroundStyle(.secondary)
             if let controls = connection.controls {
                 VStack(spacing: 8) {
