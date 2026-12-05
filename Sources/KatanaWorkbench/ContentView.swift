@@ -17,6 +17,7 @@ struct ContentView: View {
     @ObservedObject var connection: AmpConnection
 
     var body: some View {
+        VStack(spacing: 0) {
         NavigationSplitView {
             List(selection: $selection) {
                 sidebarHeading("Sound library")
@@ -39,13 +40,20 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Text(slot.title).foregroundStyle(.secondary)
                             Spacer(minLength: 3)
-                            Text(connection.slotNames[slot] ?? "—").lineLimit(1).truncationMode(.tail)
+                            Text(connection.slotNames[slot] ?? "Not read").lineLimit(1).truncationMode(.tail)
                         }
                         .font(.caption)
                     }
-                    Button("Manage amp slots →") { selection = "amp:setup" }
-                        .buttonStyle(.link)
-                        .font(.caption)
+                    HStack {
+                        if connection.slotNames.isEmpty {
+                            Button("Read slots") { connection.readSlots() }
+                                .disabled(connection.checking || connection.currentName == nil)
+                        }
+                        Spacer()
+                        Button("Manage slots →") { selection = "amp:setup" }
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,8 +96,7 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .background(SidebarToggleHider())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
+        NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
         .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
