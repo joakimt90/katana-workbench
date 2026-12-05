@@ -28,6 +28,29 @@ struct ContentView: View {
                 sidebarLink("Amp controls", systemImage: "slider.horizontal.3", tint: .orange, tag: "amp:controls")
                 sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .purple, tag: "amp:setup")
             }
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("ON YOUR KATANA").font(.caption2.weight(.semibold))
+                        Spacer()
+                        Circle().fill(connection.currentName == nil ? Color.gray : Color.green).frame(width: 7, height: 7)
+                    }
+                    ForEach(AmpSlot.displayOrder) { slot in
+                        HStack(spacing: 6) {
+                            Text(slot.title).foregroundStyle(.secondary)
+                            Spacer(minLength: 3)
+                            Text(connection.slotNames[slot] ?? "—").lineLimit(1).truncationMode(.tail)
+                        }
+                        .font(.caption)
+                    }
+                    Button("Manage amp slots →") { selection = "amp:setup" }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial)
+            }
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {

@@ -164,6 +164,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(picks.count, 23)
         XCTAssertFalse(picks.contains { ["High Gain Tones", "Orange Amps", "Tight and Dark"].contains($0.title) })
         XCTAssertTrue(picks.contains { $0.title == "Classic Metal Tones" })
+        XCTAssertEqual(CuratedSounds.matchingPick(filename: "Metal _m_.tsl")?.title, "Metal \\m/")
+        XCTAssertNil(CuratedSounds.matchingPick(filename: "Different Metal Mix.tsl"))
     }
 
     func testCuratedShelfHasUniqueMkIISourcesAndUsefulSearch() {

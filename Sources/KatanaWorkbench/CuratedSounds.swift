@@ -31,15 +31,20 @@ struct SoundPick: Identifiable {
 }
 
 enum CuratedSounds {
+    static func matchingPick(filename: String) -> SoundPick? {
+        let stem = (filename as NSString).deletingPathExtension
+        let key = normalizedTitle(stem)
+        let matches = picks.filter { normalizedTitle($0.title) == key }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     static func availablePicks(importedFilenames: [String]) -> [SoundPick] {
-        let importedTitles = Set(importedFilenames.map { filename in
-            normalizedTitle((filename as NSString).deletingPathExtension)
-        })
-        return picks.filter { !importedTitles.contains(normalizedTitle($0.title)) }
+        let importedIDs = Set(importedFilenames.compactMap { matchingPick(filename: $0)?.id })
+        return picks.filter { !importedIDs.contains($0.id) }
     }
 
     private static func normalizedTitle(_ title: String) -> String {
-        title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined()
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 

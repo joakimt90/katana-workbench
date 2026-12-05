@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.02"
+    static let version = "1.03"
     static var ticker: String { "v " + version }
 }
 

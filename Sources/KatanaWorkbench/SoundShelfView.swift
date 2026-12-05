@@ -5,6 +5,7 @@ struct SoundShelfView: View {
     @ObservedObject var library: LibraryStore
     @StateObject private var player = SamplePlayer()
     @State private var discoveryStyle: SoundStyle?
+    @State private var showInLibrary = false
     @State private var sampleToRemove: String?
     let shelf: String
     @Binding var searchText: String
@@ -52,8 +53,10 @@ struct SoundShelfView: View {
     private var visiblePicks: [SoundPick] {
         switch shelf {
         case "discover":
-            CuratedSounds.availablePicks(importedFilenames: library.livesets.map(\.filename))
-                .filter { (discoveryStyle == nil || $0.style == discoveryStyle) && $0.matches(searchText) }
+            CuratedSounds.picks.filter { pick in
+                (showInLibrary || !library.livesets.contains(where: { CuratedSounds.matchingPick(filename: $0.filename)?.id == pick.id })) &&
+                (discoveryStyle == nil || pick.style == discoveryStyle) && pick.matches(searchText)
+            }
         case "favorites":
             CuratedSounds.picks.filter { library.favoriteIDs.contains($0.id) && $0.matches(searchText) }
         default:
@@ -75,6 +78,9 @@ struct SoundShelfView: View {
                 }
             }
             if shelf == "discover" {
+                Toggle("Show packs in library", isOn: $showInLibrary)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
                 Picker("Sound style", selection: $discoveryStyle) {
                     Text("All styles").tag(nil as SoundStyle?)
                     ForEach(SoundStyle.allCases) { style in
@@ -248,6 +254,13 @@ struct SoundShelfView: View {
                 .accessibilityLabel(library.favoriteIDs.contains(pick.id) ? "Remove \(pick.title) from favorites" : "Add \(pick.title) to favorites")
             }
             Text(pick.note).font(.callout).lineLimit(2)
+            if let owned = library.livesets.first(where: { CuratedSounds.matchingPick(filename: $0.filename)?.id == pick.id }) {
+                Button("In library · View tones") { showLiveset(owned) }
+                    .controlSize(.small)
+            } else if let pending = pendingDownload(for: pick) {
+                Button("Downloaded · Import pack") { library.importFiles([pending]) }
+                    .controlSize(.small)
+            }
             HStack(spacing: 12) {
                 if let url = library.sampleURL(for: pick.id) {
                     Button {
@@ -262,10 +275,10 @@ struct SoundShelfView: View {
                     Button("Watch creator demo") { NSWorkspace.shared.open(demoURL) }
                         .buttonStyle(.borderedProminent)
                 }
-                if pick.demoURL == nil {
+                if pick.demoURL == nil && pendingDownload(for: pick) == nil {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
                         .buttonStyle(.borderedProminent)
-                } else {
+                } else if pendingDownload(for: pick) == nil {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
                 }
                 if library.sampleURL(for: pick.id) != nil {
@@ -292,6 +305,13 @@ struct SoundShelfView: View {
         .padding(13)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.12)))
+    }
+
+    private func pendingDownload(for pick: SoundPick) -> URL? {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Desktop/10_SYSTEMS/101_GUITAR/Tone_files", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.first { $0.pathExtension.lowercased() == "tsl" && CuratedSounds.matchingPick(filename: $0.lastPathComponent)?.id == pick.id }
     }
 }
 
