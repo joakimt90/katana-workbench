@@ -111,17 +111,17 @@ struct ContentView: View {
             searchText = ""
         }
         .sheet(isPresented: Binding(
-            get: { library.downloadImportReport != nil },
-            set: { if !$0 { library.downloadImportReport = nil } }
+            get: { library.folderImportReport != nil },
+            set: { if !$0 { library.folderImportReport = nil } }
         )) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Download import").font(.title2.bold())
+                Text("Folder import").font(.title2.bold())
                 ScrollView {
-                    Text(library.downloadImportReport ?? "")
+                    Text(library.folderImportReport ?? "")
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button("Done") { library.downloadImportReport = nil }
+                Button("Done") { library.folderImportReport = nil }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(24)

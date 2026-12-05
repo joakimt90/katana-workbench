@@ -77,11 +77,13 @@ struct SoundShelfView: View {
             }
             if shelf == "all" {
                 HStack {
-                    Button("Import compatible downloads") { library.importDownloads() }
+                    Button("Import from Tone_files") { library.importToneFolder() }
                         .buttonStyle(.borderedProminent)
+                        .help("Scan 101_GUITAR/Tone_files for compatible Katana MkII livesets.")
+                    Button("Import downloads") { library.importDownloads() }
                     Button("Choose .tsl files…") { library.showImportPanel() }
                 }
-                Text("Copies compatible MkII files from Downloads into your library. Originals stay in Downloads.")
+                Text("Drop MkII .tsl files into Tone_files, then click Import from Tone_files.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")

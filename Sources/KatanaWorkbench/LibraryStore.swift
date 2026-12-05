@@ -10,7 +10,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var favoriteIDs: Set<String> = []
     @Published private(set) var sampleFiles: [String: String] = [:]
     @Published var errorMessage: String?
-    @Published var downloadImportReport: String?
+    @Published var folderImportReport: String?
 
     private let folder: URL
     private var canWrite = true
@@ -45,13 +45,23 @@ final class LibraryStore: ObservableObject {
         errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
 
-    func importDownloads(in directory: URL? = nil) {
+    func importDownloads() {
+        let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        importFolder(directory)
+    }
+
+    func importToneFolder() {
+        let directory = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Desktop/10_SYSTEMS/101_GUITAR/Tone_files", isDirectory: true)
+        importFolder(directory)
+    }
+
+    func importFolder(_ directory: URL) {
         guard canWrite else {
             errorMessage = "Library index could not be read. Import is paused to protect the existing files."
             return
         }
         do {
-            let directory = directory ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             let files = try FileManager.default.contentsOfDirectory(at: directory,
                 includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
                 .filter { $0.pathExtension.lowercased() == "tsl" &&
@@ -67,16 +77,20 @@ final class LibraryStore: ObservableObject {
                     for tone in inspection.toneNames.indices {
                         _ = try KatanaProtocol.blocks(from: bytes, tone: tone)
                     }
-                    if try importFile(file) { added += 1 } else { duplicates += 1 }
+                    if try storeLiveset(bytes, filename: file.lastPathComponent, inspected: inspection) {
+                        added += 1
+                    } else {
+                        duplicates += 1
+                    }
                 } catch {
                     skipped.append("\(file.lastPathComponent): \(error.localizedDescription)")
                 }
             }
-            downloadImportReport = files.isEmpty ? "No .tsl files found in \(directory.path)." :
-                "\(added) added · \(duplicates) already in library · \(skipped.count) skipped.\nOriginal downloads were preserved." +
+            folderImportReport = files.isEmpty ? "No .tsl files found in \(directory.path)." :
+                "\(added) added · \(duplicates) already in library · \(skipped.count) skipped.\nOriginal files were preserved." +
                 (skipped.isEmpty ? "" : "\n\nSkipped files:\n" + skipped.joined(separator: "\n"))
         } catch {
-            errorMessage = "Could not read Downloads: \(error.localizedDescription)"
+            errorMessage = "Could not read \(directory.path): \(error.localizedDescription)"
         }
     }
 
@@ -86,7 +100,10 @@ final class LibraryStore: ObservableObject {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let bytes = try Data(contentsOf: url)
-        let inspected = try TSLInspector.inspect(bytes)
+        return try storeLiveset(bytes, filename: url.lastPathComponent, inspected: TSLInspector.inspect(bytes))
+    }
+
+    private func storeLiveset(_ bytes: Data, filename: String, inspected: TSLInspection) throws -> Bool {
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let fileURL = folder.appendingPathComponent(digest + ".tsl")
         if livesets.contains(where: { $0.id == digest }) {
@@ -96,7 +113,7 @@ final class LibraryStore: ObservableObject {
             return false
         }
         try bytes.write(to: fileURL, options: .atomic)
-        let item = ImportedLiveset(id: digest, filename: url.lastPathComponent, device: inspected.device, toneNames: inspected.toneNames, importedAt: Date())
+        let item = ImportedLiveset(id: digest, filename: filename, device: inspected.device, toneNames: inspected.toneNames, importedAt: Date())
         var updated = livesets
         updated.insert(item, at: 0)
         do {
