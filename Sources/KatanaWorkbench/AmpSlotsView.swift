@@ -123,6 +123,7 @@ struct SlotSaveSheet: View {
     @State private var raw: [KatanaBlock]?
     @State private var backup: KatanaSlotBackup?
     @State private var query = ""
+    @State private var categoryFilter: ToneCategory?
     @State private var flow = SlotSaveFlow()
     @State private var problem: String?
 
@@ -147,7 +148,12 @@ struct SlotSaveSheet: View {
     private var matches: [Choice] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return library.sortedTones().compactMap { reference in library.source(for: reference).map { Choice(item: $0, index: reference.index) } }
-            .filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || library.displayName(for: $0.item).localizedCaseInsensitiveContains(term) || $0.item.filename.localizedCaseInsensitiveContains(term) }
+            .filter { choice in
+                let category = library.category(for: choice.item, index: choice.index)
+                guard categoryFilter == nil || categoryFilter == category else { return false }
+                return term.isEmpty || [choice.name, library.displayName(for: choice.item), choice.item.filename, category.title, category.rawValue]
+                    .contains { $0.localizedCaseInsensitiveContains(term) }
+            }
     }
     private var favoriteMatches: [Choice] { matches.filter { library.favoriteIDs.contains($0.id) } }
     private var otherMatches: [Choice] { matches.filter { !library.favoriteIDs.contains($0.id) } }
@@ -198,6 +204,16 @@ struct SlotSaveSheet: View {
             TextField("Find a tone by name or liveset", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Find a tone to save")
+            ScrollView(.horizontal) {
+                HStack(spacing: 5) {
+                    categoryPill("All", category: nil)
+                    ForEach(ToneCategory.allCases) { category in
+                        categoryPill(category.title, category: category)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollIndicators(.hidden)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if !favoriteMatches.isEmpty {
@@ -219,8 +235,26 @@ struct SlotSaveSheet: View {
                 .padding(.vertical, 4)
             }
             .frame(height: 250)
+            .id(categoryFilter)
             Text("Browsing and choosing send nothing to the amp. Only the final “Overwrite” writes.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
+        let selected = categoryFilter == category
+        let tint = category.map(\.tint) ?? Color.accentColor
+        return Button { categoryFilter = category } label: {
+            Text(title)
+                .font(.caption.weight(selected ? .semibold : .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(tint.opacity(selected ? 0.25 : 0.08), in: Capsule())
+                .overlay { Capsule().strokeBorder(selected ? tint : .clear, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel("\(title) tones")
     }
 
     private func choiceButton(_ choice: Choice, compact: Bool) -> some View {
