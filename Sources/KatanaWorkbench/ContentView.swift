@@ -20,11 +20,6 @@ struct ContentView: View {
         return library.livesets.first { "import:\($0.id)" == selection }
     }
 
-    private var selectedCatalog: CatalogSet? {
-        guard let selection, selection.hasPrefix("catalog:") else { return nil }
-        return CatalogSet.official.first { "catalog:\($0.id)" == selection }
-    }
-
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
@@ -45,12 +40,6 @@ struct ContentView: View {
                             Label(item.filename, systemImage: "waveform")
                                 .tag("import:\(item.id)")
                         }
-                    }
-                }
-                Section("BOSS Tone Central") {
-                    ForEach(CatalogSet.official) { item in
-                        Label(item.title, systemImage: "music.note.list")
-                            .tag("catalog:\(item.id)")
                     }
                 }
                 Section("Amp") {
@@ -86,8 +75,6 @@ struct ContentView: View {
                     shelfView(String(selection.dropFirst(6)))
                 } else if let item = selectedImport {
                     importedDetail(item)
-                } else if let item = selectedCatalog {
-                    catalogDetail(item)
                 } else {
                     shelfView("all")
                 }
@@ -249,18 +236,6 @@ struct ContentView: View {
                     }
                 }
             }
-        }
-    }
-
-    private func catalogDetail(_ item: CatalogSet) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(item.title).font(.largeTitle.bold())
-            Text(item.detail).foregroundStyle(.secondary)
-            Text("Official BOSS Tone Central collection for Katana MkII. Open it to hear examples and see the listed tones. BOSS Tone Studio handles downloads; after its connection works, export the liveset as .tsl and import it here.")
-            Button("Open at BOSS Tone Central") { NSWorkspace.shared.open(item.url) }
-                .buttonStyle(.borderedProminent)
-            Text("These links are a sound catalogue. The preset files are not bundled in this app.")
-                .font(.callout).foregroundStyle(.secondary)
         }
     }
 

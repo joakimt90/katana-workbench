@@ -98,6 +98,15 @@ struct SoundShelfView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: 380)
+                Menu {
+                    ForEach(CatalogSet.official) { collection in
+                        Link(collection.title, destination: collection.url)
+                    }
+                } label: {
+                    Label("BOSS Tone Central collections", systemImage: "music.note.list")
+                }
+                .controlSize(.small)
+                .help("Open official collections on BOSS Tone Central. Tone Studio handles their downloads.")
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
