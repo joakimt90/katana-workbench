@@ -102,7 +102,13 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Button("Connect & test") { selection = "amp:connect" }
-                Text("Amp: \(connection.status)").font(.caption).foregroundStyle(.secondary)
+                if let name = connection.currentName, !connection.checking {
+                    Label("On amp: \(name)", systemImage: "speaker.wave.2")
+                        .font(.callout.weight(.semibold))
+                        .help("Last verified tone. Use Check amp after switching on the amp or footswitch.")
+                } else {
+                    Text(connection.status).font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button(connection.checking ? "Checking…" : "Check amp") { connection.check() }
                     .disabled(connection.checking)
@@ -148,13 +154,13 @@ struct ContentView: View {
     private func shelfView(_ shelf: String) -> some View {
         SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
             showLiveset: { item in searchText = ""; selection = "import:\(item.id)" },
-            useInToneStudio: { prepareHandoff($0) })
+            useInToneStudio: { prepareHandoff($0) }, connection: connection, loadTone: loadTone)
     }
 
     private func loadTone(_ item: ImportedLiveset, index: Int) {
         do {
             guard let url = library.originalURL(for: item) else { throw KatanaError.message("The original liveset is missing. Reimport the download.") }
-            connection.load(try Data(contentsOf:url), tone:index)
+            connection.load(try Data(contentsOf:url), tone:index, toneID: item.toneID(at: index))
         } catch { library.errorMessage = error.localizedDescription }
     }
 
@@ -243,20 +249,27 @@ struct ContentView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(tones, id: \.offset) { index, name in
-                        Button { selectedTone = index } label: {
-                            HStack(spacing: 12) {
-                            Text("\(index + 1)").foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
-                            Text(name)
-                                Spacer()
-                                if selectedTone == index { Image(systemName: "checkmark.circle.fill") }
+                        HStack {
+                            Button { selectedTone = index } label: {
+                                HStack(spacing: 12) {
+                                    Text("\(index + 1)").foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
+                                    Text(name)
+                                    Spacer()
+                                    if !connection.checking && connection.loadedToneID == item.toneID(at: index) {
+                                        Label("On amp", systemImage: "speaker.wave.2")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .padding(10)
+                                .contentShape(Rectangle())
                             }
-                            .padding(10)
-                            .contentShape(Rectangle())
-                            .background(Color.accentColor.opacity(selectedTone == index ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 8))
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selectedTone == index ? .isSelected : [])
+                            ToneFavoriteButton(library: library, item: item, index: index)
+                                .padding(.trailing, 10)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Tone \(index + 1), \(name)")
-                        .accessibilityAddTraits(selectedTone == index ? .isSelected : [])
+                        .background(Color.accentColor.opacity(selectedTone == index ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
             }

@@ -7,6 +7,7 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var detail = "Connect the Katana by USB, then load a downloaded tone directly here."
     @Published private(set) var checking = false
     @Published private(set) var ports: [String] = []
+    @Published private(set) var loadedToneID: String?
     @Published private(set) var currentName: String?
     @Published private(set) var controls: [UInt8]?
     @Published private(set) var effects: [String: Bool] = [:]
@@ -54,7 +55,7 @@ final class AmpConnection: ObservableObject {
         return values
     }
 
-    private func perform(reportErrors: Bool = true, _ operation: @escaping (KatanaTransport) throws -> Result) {
+    private func perform(reportErrors: Bool = true, toneID: String? = nil, _ operation: @escaping (KatanaTransport) throws -> Result) {
         guard !checking else { return }
         checking = true
         errorMessage = nil
@@ -70,6 +71,7 @@ final class AmpConnection: ObservableObject {
                         catch { session.disconnect(); continuation.resume(throwing:error) }
                     }
                 }
+                loadedToneID = toneID
                 currentName = result.name
                 controls = result.controls
                 effects = result.effects
@@ -77,6 +79,7 @@ final class AmpConnection: ObservableObject {
                 detail = result.message
                 if let url = result.backup { restoreURL = url }
             } catch {
+                loadedToneID = nil
                 currentName = nil
                 controls = nil
                 effects = [:]
@@ -99,10 +102,10 @@ final class AmpConnection: ObservableObject {
         }
     }
 
-    func load(_ bytes: Data, tone: Int) {
+    func load(_ bytes: Data, tone: Int, toneID: String) {
         let folder = backupFolder
         let preserveVolume = keepVolume
-        perform { wire in
+        perform(toneID: toneID) { wire in
             let requested = try KatanaProtocol.blocks(from:bytes,tone:tone)
             let adapted = KatanaProtocol.adaptedFor50(requested)
             _ = try wire.identify()

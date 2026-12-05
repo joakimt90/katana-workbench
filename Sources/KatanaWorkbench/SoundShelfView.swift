@@ -10,6 +10,26 @@ struct SoundShelfView: View {
     let showLiveset: (ImportedLiveset) -> Void
     let useInToneStudio: (ImportedLiveset) -> Void
 
+    @ObservedObject var connection: AmpConnection
+    let loadTone: (ImportedLiveset, Int) -> Void
+
+    private struct FavoriteTone: Identifiable {
+        let item: ImportedLiveset
+        let index: Int
+        var id: String { item.toneID(at: index) }
+    }
+
+    private var favoriteTones: [FavoriteTone] {
+        guard shelf == "favorites" else { return [] }
+        return library.livesets.flatMap { item in
+            item.toneNames.indices.filter { index in
+                library.favoriteIDs.contains(item.toneID(at: index)) &&
+                    (searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
+                     item.toneNames[index].localizedCaseInsensitiveContains(searchText))
+            }.map { FavoriteTone(item: item, index: $0) }
+        }
+    }
+
     private var visibleImports: [ImportedLiveset] {
         guard shelf == "all" || shelf == "favorites" else { return [] }
         return library.livesets.filter { item in
@@ -44,7 +64,10 @@ struct SoundShelfView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
-                if shelf == "all" || shelf == "favorites" {
+                if shelf == "favorites" {
+                    Text("\(favoriteTones.count) tones · \(visibleImports.count) livesets · \(visiblePicks.count) catalogue")
+                        .foregroundStyle(.secondary)
+                } else if shelf == "all" {
                     Text("\(visibleImports.count) downloaded · \(visiblePicks.count) catalogue")
                         .foregroundStyle(.secondary)
                 } else {
@@ -75,17 +98,23 @@ struct SoundShelfView: View {
             }
             .padding(9)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            if visiblePicks.isEmpty && visibleImports.isEmpty {
+            if visiblePicks.isEmpty && visibleImports.isEmpty && favoriteTones.isEmpty {
                 ContentUnavailableView(
-                    shelf == "favorites" ? "No favorites yet" : "No matching sounds",
+                    shelf == "favorites" && searchText.isEmpty ? "No favorites yet" : "No matching sounds",
                     systemImage: shelf == "favorites" ? "heart" : "magnifyingglass",
-                    description: Text(shelf == "favorites" ? "Use the heart on a downloaded liveset or catalogue sound to keep it here." : "Try another search term or shelf.")
+                    description: Text(shelf == "favorites" && searchText.isEmpty ? "Use the heart beside a tone, liveset or catalogue sound to keep it here." : "Try another search term or shelf.")
                 )
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 8) {
                             Color.clear.frame(height: 1).id("top")
+                            if !favoriteTones.isEmpty {
+                                Text("Favorite tones").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                                ForEach(favoriteTones, id: \.id) { tone in
+                                    favoriteToneRow(tone.item, index: tone.index)
+                                }
+                            }
                             if !visibleImports.isEmpty {
                                 Text("Downloaded livesets").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                                 ForEach(visibleImports) { item in
@@ -122,6 +151,25 @@ struct SoundShelfView: View {
         } message: {
             Text("The copied recording will be removed from this app. Your original audio file stays where it is.")
         }
+    }
+
+    private func favoriteToneRow(_ item: ImportedLiveset, index: Int) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.toneNames[index]).font(.headline)
+                Text(item.filename).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !connection.checking && connection.loadedToneID == item.toneID(at: index) {
+                Label("On amp", systemImage: "speaker.wave.2").font(.caption)
+            }
+            Button("Load on amp") { loadTone(item, index) }
+                .disabled(connection.checking)
+                .accessibilityLabel("Load \(item.toneNames[index]) on amp")
+            ToneFavoriteButton(library: library, item: item, index: index)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func importedCard(_ item: ImportedLiveset) -> some View {
@@ -212,5 +260,27 @@ struct SoundShelfView: View {
         .padding(13)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.12)))
+    }
+}
+
+
+struct ToneFavoriteButton: View {
+    @ObservedObject var library: LibraryStore
+    let item: ImportedLiveset
+    let index: Int
+
+    var body: some View {
+        let id = item.toneID(at: index)
+        let favorite = library.favoriteIDs.contains(id)
+        let action = favorite ? "Remove from favorites" : "Add to favorites"
+        Button { library.toggleFavorite(id) } label: {
+            Image(systemName: favorite ? "heart.fill" : "heart")
+                .foregroundStyle(favorite ? Color.red : Color.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(action)
+        .accessibilityLabel("\(action): \(item.toneNames[index])")
     }
 }

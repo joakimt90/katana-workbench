@@ -6,6 +6,8 @@ struct ImportedLiveset: Codable, Identifiable, Equatable {
     let device: String
     let toneNames: [String]
     let importedAt: Date
+
+    func toneID(at index: Int) -> String { "tone:\(id):\(index)" }
 }
 
 struct LibraryIndex: Codable {
