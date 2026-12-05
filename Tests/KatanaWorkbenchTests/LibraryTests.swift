@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import XCTest
 @testable import KatanaWorkbench
 
@@ -277,5 +278,71 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(connection.stateLine, "Amp not checked")
         XCTAssertEqual(AmpConnection.backupStamp(created, now: created.addingTimeInterval(60)), "14:27")
         XCTAssertEqual(AmpConnection.backupStamp(created, now: created.addingTimeInterval(26 * 3600)), "5 Dec 14:27")
+    }
+
+    @MainActor
+    func testOriginCatalogFillsRecoveredAndDraftByContentHashAndPersists() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files: [(String, String)] = [
+            ("z-original.tsl", #"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}},{"paramSet":{"UserPatch%PatchName":["42"]}}]]}"#),
+            ("recovered.tsl", #"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["43"]}},{"paramSet":{"UserPatch%PatchName":["44"]}}]]}"#),
+            ("draft.tsl", #"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["45"]}}]]}"#)
+        ]
+        for (name, json) in files {
+            try Data(json.utf8).write(to: folder.appendingPathComponent(name))
+        }
+        func digest(_ json: String) -> String { SHA256.hash(data: Data(json.utf8)).map { String(format: "%02x", $0) }.joined() }
+        let catalog = folder.appendingPathComponent("conversion-details.json")
+        let entries: [[String: Any]] = [
+            ["targetSHA256": digest(files[1].1), "kind": "recovered",
+             "tones": [["name": "C", "notes": ["Appended defaults."]], ["name": "D", "notes": []]]],
+            ["targetSHA256": digest(files[2].1), "kind": "waza-air", "tones": [["name": "E", "notes": ["Amp code mapped."]]]]
+        ]
+        try JSONSerialization.data(withJSONObject: entries).write(to: catalog)
+
+        let destination = folder.appendingPathComponent("library")
+        let store = LibraryStore(folder: destination, originCatalog: catalog)
+        store.importFiles(files.map { folder.appendingPathComponent($0.0) })
+        let byFile = Dictionary(uniqueKeysWithValues: store.livesets.map { ($0.filename, $0) })
+        XCTAssertNil(byFile["z-original.tsl"]?.origin)
+        XCTAssertEqual(byFile["recovered.tsl"]?.origin, .recovered)
+        XCTAssertEqual(byFile["recovered.tsl"]?.originNote(at: 0), "Appended defaults.")
+        XCTAssertNil(byFile["recovered.tsl"]?.originNote(at: 1))
+        XCTAssertEqual(byFile["draft.tsl"]?.origin, .draft(from: "WAZA-AIR"))
+        XCTAssertEqual(store.sortedLivesets().map(\.filename), ["z-original.tsl", "recovered.tsl", "draft.tsl"])
+        XCTAssertEqual(store.sortedTones().map { store.source(for: $0)!.toneNames[$0.index] }, ["A", "B", "C", "D", "E"])
+
+        let reopened = LibraryStore(folder: destination, originCatalog: nil)
+        XCTAssertEqual(reopened.livesets, store.livesets)
+        XCTAssertEqual(reopened.sortedLivesets().map(\.originRank), [0, 1, 2])
+
+        let legacy = folder.appendingPathComponent("legacy")
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let bytes = Data(#"{"livesets":[{"id":"old","filename":"Old.tsl","device":"KATANA MkII","toneNames":["Lead"],"importedAt":0}]}"#.utf8)
+        try bytes.write(to: legacy.appendingPathComponent("library.json"))
+        let old = LibraryStore(folder: legacy, originCatalog: catalog)
+        XCTAssertEqual(old.livesets.first?.origin, nil)
+        XCTAssertEqual(old.livesets.first?.toneNames, ["Lead"])
+        XCTAssertEqual(try Data(contentsOf: legacy.appendingPathComponent("library.json")), bytes)
+    }
+
+    func testMetalIsItsOwnStoredCategoryAndOnlyDisplayTitlesChange() throws {
+        XCTAssertEqual(ToneCategory.allCases.first, .metal)
+        XCTAssertEqual(ToneCategory(rawValue: "Reverb & Delay")?.title, "Ambient")
+        XCTAssertEqual(ToneCategory(rawValue: "Octave & Pitch")?.title, "Octave")
+        let stored = try JSONDecoder().decode([ToneCategory].self, from: Data(#"["Distortion","Reverb & Delay","Fuzz","Clean","Octave & Pitch","Metal"]"#.utf8))
+        XCTAssertEqual(stored, [.distortion, .ambient, .fuzz, .clean, .octave, .metal])
+        let item = ImportedLiveset(id: "x", filename: "High Gain Tones.tsl", device: "KATANA MkII",
+                                   toneNames: ["METAL DRIVE", "5150", "Plexi Distortion", "High gain rock"], importedAt: Date())
+        XCTAssertEqual(item.toneNames.indices.map { ToneCategory.suggested(for: item, index: $0) }, [.metal, .metal, .distortion, .distortion])
+    }
+
+    func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
+        XCTAssertEqual(Release.ticker, "v " + Release.version)
+        XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
+        XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
+        XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
     }
 }

@@ -22,18 +22,17 @@ struct SoundShelfView: View {
 
     private var favoriteTones: [FavoriteTone] {
         guard shelf == "favorites" else { return [] }
-        return library.livesets.flatMap { item in
-            item.toneNames.indices.filter { index in
-                library.favoriteIDs.contains(item.toneID(at: index)) &&
-                    (searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) ||
-                     item.toneNames[index].localizedCaseInsensitiveContains(searchText))
-            }.map { FavoriteTone(item: item, index: $0) }
+        return library.sortedTones().compactMap { reference -> FavoriteTone? in
+            guard let item = library.source(for: reference), library.favoriteIDs.contains(item.toneID(at: reference.index)) else { return nil }
+            let matches = searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) ||
+                item.toneNames[reference.index].localizedCaseInsensitiveContains(searchText)
+            return matches ? FavoriteTone(item: item, index: reference.index) : nil
         }
     }
 
     private var visibleImports: [ImportedLiveset] {
         guard shelf == "favorites" else { return [] }
-        return library.livesets.filter { item in
+        return library.sortedLivesets().filter { item in
             let inShelf = library.favoriteIDs.contains("liveset:" + item.id)
             let matches = searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) ||
                 item.toneNames.contains { $0.localizedCaseInsensitiveContains(searchText) }
@@ -166,18 +165,13 @@ struct SoundShelfView: View {
         }
     }
 
-    private func styleColor(_ style: SoundStyle) -> Color {
-        switch style {
-        case .metal: .red
-        case .fuzz: .purple
-        case .distortion: .teal
-        }
-    }
-
     private func favoriteToneRow(_ item: ImportedLiveset, index: Int) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.toneNames[index]).font(.headline)
+                HStack(spacing: 6) {
+                    Text(item.toneNames[index]).font(.headline)
+                    if let origin = item.origin { OriginBadge(origin: origin, note: item.originNote(at: index)) }
+                }
                 Text(item.filename).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -197,7 +191,10 @@ struct SoundShelfView: View {
     private func importedCard(_ item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(library.displayName(for: item)).font(.headline)
+                HStack(spacing: 6) {
+                    Text(library.displayName(for: item)).font(.headline)
+                    if let origin = item.origin { OriginBadge(origin: origin) }
+                }
                 Spacer()
                 Button { library.toggleFavorite("liveset:" + item.id) } label: {
                     Image(systemName:library.favoriteIDs.contains("liveset:" + item.id) ? "heart.fill" : "heart")
@@ -231,7 +228,7 @@ struct SoundShelfView: View {
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(styleColor(pick.style).opacity(0.18), in: Capsule())
+                    .background(pick.style.category.tint.opacity(0.18), in: Capsule())
                 Button { library.toggleFavorite(pick.id) } label: {
                     Image(systemName: library.favoriteIDs.contains(pick.id) ? "heart.fill" : "heart")
                         .foregroundStyle(library.favoriteIDs.contains(pick.id) ? .red : .secondary)
@@ -306,5 +303,15 @@ struct ToneFavoriteButton: View {
         .buttonStyle(.borderless)
         .help(action)
         .accessibilityLabel("\(action): \(item.toneNames[index])")
+    }
+}
+
+extension SoundStyle {
+    var category: ToneCategory {
+        switch self {
+        case .metal: .metal
+        case .fuzz: .fuzz
+        case .distortion: .distortion
+        }
     }
 }

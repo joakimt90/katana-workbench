@@ -16,11 +16,15 @@ final class LibraryStore: ObservableObject {
     @Published var folderImportReport: String?
 
     private let folder: URL
+    private let originCatalog: URL?
     private var canWrite = true
     private var indexURL: URL { folder.appendingPathComponent("library.json") }
+    static let defaultOriginCatalog = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Desktop/10_SYSTEMS/101_GUITAR/Tone_files/mkii-conversions/conversion-details.json")
 
-    init(folder: URL? = nil) {
+    init(folder: URL? = nil, originCatalog: URL? = nil) {
         self.folder = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("KatanaWorkbench", isDirectory: true)
+        self.originCatalog = originCatalog
         do {
             try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: indexURL.path) {
@@ -36,6 +40,7 @@ final class LibraryStore: ObservableObject {
             canWrite = false
             errorMessage = "Could not read library: \(error.localizedDescription)"
         }
+        if canWrite { applyOrigins(from: originCatalog) }
     }
 
     func importFiles(_ urls: [URL]) {
@@ -48,6 +53,7 @@ final class LibraryStore: ObservableObject {
             do { try importFile(url) }
             catch { errors.append("\(url.lastPathComponent): \(error.localizedDescription)") }
         }
+        applyOrigins(from: originCatalog)
         errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
 
@@ -92,6 +98,7 @@ final class LibraryStore: ObservableObject {
                     skipped.append("\(file.lastPathComponent): \(error.localizedDescription)")
                 }
             }
+            applyOrigins(from: originCatalog)
             folderImportReport = files.isEmpty ? "No .tsl files found in \(directory.path)." :
                 "\(added) added · \(duplicates) already in library · \(skipped.count) skipped.\nOriginal files were preserved." +
                 (skipped.isEmpty ? "" : "\n\nSkipped files:\n" + skipped.joined(separator: "\n"))
@@ -155,6 +162,55 @@ final class LibraryStore: ObservableObject {
 
     func source(for tone: ToneReference) -> ImportedLiveset? {
         livesets.first { $0.id == tone.livesetID && $0.toneNames.indices.contains(tone.index) }
+    }
+
+    func sortedLivesets() -> [ImportedLiveset] {
+        livesets.sorted {
+            $0.originRank != $1.originRank ? $0.originRank < $1.originRank
+                : displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedAscending
+        }
+    }
+
+    func sortedTones() -> [ToneReference] {
+        livesets.flatMap { item in item.toneNames.indices.map { (item, $0) } }.sorted { left, right in
+            if left.0.originRank != right.0.originRank { return left.0.originRank < right.0.originRank }
+            let byName = left.0.toneNames[left.1].localizedCaseInsensitiveCompare(right.0.toneNames[right.1])
+            if byName != .orderedSame { return byName == .orderedAscending }
+            let bySource = displayName(for: left.0).localizedCaseInsensitiveCompare(displayName(for: right.0))
+            return bySource == .orderedSame ? (left.0.id, left.1) < (right.0.id, right.1) : bySource == .orderedAscending
+        }.map { ToneReference(livesetID: $0.0.id, index: $0.1) }
+    }
+
+    nonisolated static func deviceTitle(_ kind: String) -> String {
+        switch kind {
+        case "gen3": "Gen 3"
+        case "gt": "GT"
+        default: kind.uppercased()
+        }
+    }
+
+    private func applyOrigins(from catalog: URL?) {
+        guard let catalog, let entries = try? JSONDecoder().decode([OriginCatalogEntry].self, from: Data(contentsOf: catalog)) else { return }
+        applyOrigins(entries)
+    }
+
+    private func applyOrigins(_ entries: [OriginCatalogEntry]) {
+        guard canWrite else { return }
+        var updated = livesets
+        var changed = false
+        for entry in entries {
+            guard let index = updated.firstIndex(where: { $0.id == entry.targetSHA256 }), updated[index].origin == nil else { continue }
+            updated[index].origin = entry.kind == "recovered" ? .recovered : .draft(from: Self.deviceTitle(entry.kind))
+            updated[index].originNotes = entry.tones.count == updated[index].toneNames.count ? entry.tones.map { $0.notes.joined(separator: " ") } : nil
+            changed = true
+        }
+        guard changed else { return }
+        do {
+            try saveIndex(livesets: updated, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles)
+            livesets = updated
+        } catch {
+            errorMessage = "Could not save tone origins: \(error.localizedDescription)"
+        }
     }
 
     @discardableResult

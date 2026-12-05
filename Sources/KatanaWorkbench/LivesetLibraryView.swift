@@ -46,7 +46,9 @@ struct LivesetLibraryView: View {
     @State private var selectedTone: ToneReference?
     @State private var editor: Editor?
 
-    private var allTones: [Tone] { library.livesets.flatMap(tones) }
+    private var allTones: [Tone] {
+        library.sortedTones().compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } }
+    }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -131,7 +133,7 @@ struct LivesetLibraryView: View {
                     HStack(spacing: 5) {
                         categoryPill("All", category: nil)
                         ForEach(ToneCategory.allCases) { category in
-                            categoryPill(category.rawValue, category: category)
+                            categoryPill(category.title, category: category)
                         }
                     }
                     .padding(2)
@@ -165,9 +167,9 @@ struct LivesetLibraryView: View {
                                     }
                                 } header: {
                                     HStack(spacing: 8) {
-                                        Capsule().fill(categoryTint(category)).frame(width: 3, height: 13)
+                                        Capsule().fill(category.tint).frame(width: 3, height: 13)
                                             .accessibilityHidden(true)
-                                        Text(category.rawValue).font(.headline)
+                                        Text(category.title).font(.headline)
                                         Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
                                         Spacer()
                                     }
@@ -186,7 +188,7 @@ struct LivesetLibraryView: View {
 
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
-        let tint = category.map(categoryTint) ?? Color.accentColor
+        let tint = category.map(\.tint) ?? Color.accentColor
         return Button { categoryFilter = category } label: {
             Text(title)
                 .font(.caption.weight(selected ? .semibold : .medium))
@@ -200,22 +202,11 @@ struct LivesetLibraryView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func categoryTint(_ category: ToneCategory) -> Color {
-        switch category {
-        case .distortion: .orange
-        case .fuzz: .purple
-        case .clean: .teal
-        case .ambient: .blue
-        case .octave: .pink
-        case .uncategorized: .secondary
-        }
-    }
-
     private var groupedLibrary: some View {
         let collections = library.collections.filter { collection in
             term.isEmpty || collection.name.localizedCaseInsensitiveContains(term) || resolved(collection).contains(where: matchesTone)
         }
-        let items = library.livesets.filter { term.isEmpty || tones($0).contains(where: matchesTone) }
+        let items = library.sortedLivesets().filter { term.isEmpty || tones($0).contains(where: matchesTone) }
         let sets = items.filter { $0.toneNames.count != 1 }
         let singles = items.filter { $0.toneNames.count == 1 }
         return Group {
@@ -260,7 +251,7 @@ struct LivesetLibraryView: View {
     private func livesetRow(_ item: ImportedLiveset) -> some View {
         HStack(spacing: 8) {
             libraryRow(library.displayName(for: item), count: item.toneNames.count, icon: "waveform",
-                       tint: .accentColor, target: .liveset(item.id))
+                       tint: .accentColor, target: .liveset(item.id), origin: item.origin)
                 .help(item.filename)
             let favorite = library.favoriteIDs.contains("liveset:" + item.id)
             Button { library.toggleFavorite("liveset:" + item.id) } label: {
@@ -271,7 +262,7 @@ struct LivesetLibraryView: View {
         }
     }
 
-    private func libraryRow(_ name: String, count: Int, icon: String, tint: Color, target: Route) -> some View {
+    private func libraryRow(_ name: String, count: Int, icon: String, tint: Color, target: Route, origin: ToneOrigin? = nil) -> some View {
         Button { route = target } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon)
@@ -280,6 +271,7 @@ struct LivesetLibraryView: View {
                     .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                     .accessibilityHidden(true)
                 Text(name).fontWeight(.medium)
+                if let origin { OriginBadge(origin: origin) }
                 Spacer()
                 Text(toneCount(count)).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
@@ -322,7 +314,7 @@ struct LivesetLibraryView: View {
                     .accessibilityLabel("Collection actions")
                 }
             }
-            Text("\(toneCount(tones.count)) · \(item?.device ?? "Collection")").foregroundStyle(.secondary)
+            Text("\(toneCount(tones.count)) · \(item?.device ?? "Collection")" + (item?.origin.map { " · " + $0.badge } ?? "")).foregroundStyle(.secondary)
             HStack {
                 Text("Tones").font(.headline)
                 Spacer()
@@ -396,8 +388,8 @@ struct LivesetLibraryView: View {
                     Button {
                         library.setCategories([tone.reference: category])
                     } label: {
-                        if current == category { Label(category.rawValue, systemImage: "checkmark") }
-                        else { Text(category.rawValue) }
+                        if current == category { Label(category.title, systemImage: "checkmark") }
+                        else { Text(category.title) }
                     }
                 }
             } label: {
@@ -436,7 +428,7 @@ struct LivesetLibraryView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(categoryTint(category).opacity(active ? 0.20 : 0.09), in: RoundedRectangle(cornerRadius: 7))
+        .background(category.tint.opacity(active ? 0.20 : 0.09), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false) -> some View {
@@ -445,6 +437,9 @@ struct LivesetLibraryView: View {
         let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         return layout {
             Text(tone.name).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+            if let origin = tone.item.origin {
+                OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index))
+            }
             if showName {
                 Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -464,8 +459,8 @@ struct LivesetLibraryView: View {
     }
 
     private func matchesTone(_ tone: Tone) -> Bool {
-        term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item),
-                         library.category(for: tone.item, index: tone.index).rawValue]
+        let category = library.category(for: tone.item, index: tone.index)
+        return term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue]
             .contains { $0.localizedCaseInsensitiveContains(term) }
     }
 
@@ -535,5 +530,42 @@ struct LivesetLibraryView: View {
                     .contains { $0.localizedCaseInsensitiveContains(filter) }
             }
         }
+    }
+}
+
+extension ToneCategory {
+    var tint: Color {
+        switch self {
+        case .metal: .red
+        case .distortion: .orange
+        case .fuzz: .purple
+        case .clean: .teal
+        case .ambient: .blue
+        case .octave: .pink
+        case .uncategorized: .secondary
+        }
+    }
+}
+
+struct OriginBadge: View {
+    let origin: ToneOrigin
+    var note: String? = nil
+    private var isDraft: Bool {
+        if case .draft = origin { return true }
+        return false
+    }
+
+    var body: some View {
+        Text(origin.badge)
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(.quaternary.opacity(0.5), in: Capsule())
+            .overlay { Capsule().strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: isDraft ? [3, 2] : [])) }
+            .foregroundStyle(.secondary)
+            .help([origin.note, note].compactMap { $0 }.joined(separator: "\n"))
+            .accessibilityLabel(origin.badge)
     }
 }

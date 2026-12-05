@@ -38,11 +38,21 @@ struct ContentView: View {
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
-                Button { library.showImportPanel() } label: {
-                    Label("Import .tsl", systemImage: "square.and.arrow.down")
+                ToolbarItem {
+                    Button { library.showImportPanel() } label: {
+                        Label("Import .tsl", systemImage: "square.and.arrow.down")
+                    }
+                    .help("Import a BOSS Tone Studio liveset")
                 }
-                .help("Import a BOSS Tone Studio liveset")
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 10) {
+                        if Release.replacesSystemTitle { Text("Katana Workbench").font(.headline) }
+                        Text(Release.ticker).font(.headline).foregroundStyle(.red)
+                            .accessibilityLabel("Version \(Release.version)")
+                    }
+                }
             }
+            .systemToolbarTitleHidden()
         } detail: {
             Group {
                 if selection == "amp:connect" {
@@ -248,5 +258,11 @@ private struct NowPlayingBar: View {
         .padding(.vertical, 9)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+    }
+}
+
+private extension View {
+    @ViewBuilder func systemToolbarTitleHidden() -> some View {
+        if #available(macOS 15.0, *) { toolbar(removing: .title) } else { self }
     }
 }

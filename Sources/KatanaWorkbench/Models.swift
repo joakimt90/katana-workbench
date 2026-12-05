@@ -6,8 +6,52 @@ struct ImportedLiveset: Codable, Identifiable, Equatable {
     let device: String
     let toneNames: [String]
     let importedAt: Date
+    var origin: ToneOrigin? = nil
+    var originNotes: [String]? = nil
 
     func toneID(at index: Int) -> String { "tone:\(id):\(index)" }
+    var originRank: Int { origin?.rank ?? 0 }
+    func originNote(at index: Int) -> String? {
+        guard let note = originNotes.flatMap({ $0.indices.contains(index) ? $0[index] : nil }), !note.isEmpty else { return nil }
+        return note
+    }
+}
+
+enum ToneOrigin: Codable, Equatable {
+    case recovered
+    case draft(from: String)
+
+    var rank: Int {
+        switch self {
+        case .recovered: 1
+        case .draft: 2
+        }
+    }
+
+    var badge: String {
+        switch self {
+        case .recovered: "Recovered"
+        case .draft(let device): "Draft · \(device)"
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .recovered: "An older Katana MkII file repaired to today's format. Your settings are unchanged; missing fields got defaults."
+        case .draft(let device): "Converted from a \(device) file. Values are mapped, so it may sound different. Not yet tested on your amp."
+        }
+    }
+}
+
+struct OriginCatalogEntry: Decodable {
+    let targetSHA256: String
+    let kind: String
+    let tones: [Tone]
+
+    struct Tone: Decodable {
+        let name: String
+        let notes: [String]
+    }
 }
 
 struct ToneReference: Codable, Hashable {
@@ -22,6 +66,7 @@ struct ToneCollection: Codable, Identifiable, Equatable {
 }
 
 enum ToneCategory: String, Codable, CaseIterable, Identifiable {
+    case metal = "Metal"
     case distortion = "Distortion"
     case fuzz = "Fuzz"
     case clean = "Clean"
@@ -30,6 +75,13 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
     case uncategorized = "Uncategorized"
 
     var id: Self { self }
+    var title: String {
+        switch self {
+        case .ambient: "Ambient"
+        case .octave: "Octave"
+        default: rawValue
+        }
+    }
 
     static func suggested(for item: ImportedLiveset, index: Int) -> Self {
         let name = item.toneNames[index]
@@ -42,9 +94,9 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
             if has(["shimmer", "ambient", "ethereal", "reverb", "delay"]) { return .ambient }
             if has(["fuzz", "fuuuuzz", "muff", "chainsaw"]) { return .fuzz }
             if has(["clean", "jazz", "funk"]) || words.contains(where: { $0.contains("clean") }) { return .clean }
-            if has(["distort", "chug", "thrash", "downtun", "moderndowntun", "highgain", "rectifier", "growl", "5150", "6505"]) ||
-                label.localizedCaseInsensitiveContains("high gain") ||
-                label.localizedCaseInsensitiveContains("heavy metal") { return .distortion }
+            if has(["metal", "chug", "thrash", "downtun", "moderndowntun", "rectifier", "5150", "6505"]) ||
+                label.localizedCaseInsensitiveContains("heavy metal") { return .metal }
+            if has(["distort", "highgain", "growl"]) || label.localizedCaseInsensitiveContains("high gain") { return .distortion }
             return nil
         }
         return category(in: name) ?? (item.toneNames.count == 1 ? category(in: item.filename) : nil) ?? .uncategorized
