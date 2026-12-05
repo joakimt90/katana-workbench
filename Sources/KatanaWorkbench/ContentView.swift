@@ -230,6 +230,10 @@ struct ContentView: View {
                 Button("Export original .tsl…") { library.showExportPanel(for: item) }
                 Button("All sounds") { searchText = ""; selection = "shelf:all" }
             }
+            Toggle("Keep volume", isOn: $connection.keepVolume)
+                .disabled(connection.checking)
+            Text("Keeps the amp’s current channel volume when loading. Gain and effects can still change perceived loudness. Restore recovers the exact backup volume.")
+                .font(.caption).foregroundStyle(.secondary)
             TextField("Find tones in this liveset", text: $searchText)
                 .textFieldStyle(.roundedBorder)
             Divider()

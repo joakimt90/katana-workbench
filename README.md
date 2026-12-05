@@ -6,6 +6,10 @@ A native macOS preset library and direct USB/MIDI controller for Joakim's BOSS K
 
 Connect USB and power on the amp. Open the app: it reads the current tone automatically. When disconnected, the library stays usable with an inline Offline status; explicit amp actions still report errors. Under **My livesets**, select a liveset and a tone, then **Load selected on amp**. Workbench backs up the current temporary tone, transfers the selected preset, and reads every transferred block back before reporting success. Start with MASTER low, then raise it comfortably while playing.
 
+**Keep volume** is on by default beside the load button and in Amp controls. The choice persists between launches. Each preset load reads the amp’s live temporary channel volume and substitutes only that byte before transfer, so the preset’s volume is never written first. Full transfer readback and backup/rollback still apply. Turning Keep volume off uses the preset’s channel volume. Restore always recovers the exact backup, including volume. The physical MASTER knob is unaffected. Gain, model and effect differences can still change perceived loudness; this is not loudness normalization. This applies to Workbench preset loads, not physical channel/footswitch changes or other editors. A standalone amp-model selector is not implemented yet.
+
+On 5 December 2026, a native UI hardware test loaded 5150 (source channel volume 70) while the amp was at 51; readback verified 5150 at 51. Mid Heavy Metal was also observed loaded and verified at 51 with Keep volume enabled.
+
 **Amp controls** offers gain, bass, middle, treble, presence, channel volume and on/off switches for Booster, MOD, FX, Delay and Reverb. Slider changes are sent when editing ends; each change is read back. **Restore previous tone** restores the most recent pre-transfer snapshot, verifies it, and keeps an undo snapshot of the tone it replaced. Saved channel memory is not written.
 
 **All sounds** shows downloaded livesets first, then 26 curated BOSS Tone Exchange listings (10 metal, 8 fuzz, 8 distortion). **Import compatible downloads** checks the top-level Downloads folder, validates the MkII device family and every tone’s transfer blocks, and copies compatible files into the managed library. Its receipt lists added, duplicate and skipped files. **Choose .tsl files…** supports manual selection. Search includes imported filenames and tone names. Favorites includes downloaded livesets and catalogue listings. The Metal/Fuzz/Distortion shelves currently filter catalogue listings, not imported tones.
@@ -27,7 +31,7 @@ Run `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/katana-workbench/
 | Effect switches | Booster on → off → on verified via UI and amp readback; all five switch states read from the amp |
 | Repeated operations | Shared session survived load, repeated control changes, read and restore. Initial per-operation MIDI-client reopening failed and was replaced |
 | Library preservation | Import, export, favorites and attached-audio regression tests pass |
-| Tests | 13 tests pass, including batch import, duplicate handling, rejection of a malformed second tone and preservation of source files |
+| Tests | 15 tests pass, including volume preservation at 0/37/100, disabled behavior, invalid snapshots, persisted preferences, batch import and rollback |
 
 Older 22-block and newer 31-block livesets were both exercised on hardware. The status block is read-only and excluded from transfer, matching the vendor's exclusion. The Katana-50 MkII has no Send/Return loop: its switch is explicitly set off during transfer; the imported source file is unchanged. No other parameter differences are ignored. Missing blocks in older files remain untouched, matching the bounded transfer footprint.
 

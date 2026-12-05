@@ -39,6 +39,39 @@ final class KatanaProtocolTests: XCTestCase {
         root["device"] = "KATANA Gen3"
         XCTAssertThrowsError(try KatanaProtocol.blocks(from:JSONSerialization.data(withJSONObject:root),tone:0))
     }
+    func testKeepVolumeChangesOnlyVolumeAndCanBeDisabled() throws {
+        let target = try KatanaProtocol.blocks(from: fixture(), tone: 0)
+        let index = try XCTUnwrap(target.firstIndex { $0.key == "UserPatch%Patch_0" })
+        for volume: UInt8 in [0, 37, 100] {
+            var previous = target
+            previous[index].data = Array(repeating: 99, count: 72)
+            previous[index].data[KatanaProtocol.channelVolumeOffset] = volume
+            let kept = try KatanaProtocol.preservingChannelVolume(target, from: previous, enabled: true)
+            var expected = target
+            expected[index].data[KatanaProtocol.channelVolumeOffset] = volume
+            XCTAssertEqual(kept, expected)
+            XCTAssertEqual(previous[index].data[KatanaProtocol.channelVolumeOffset], volume)
+            XCTAssertEqual(try KatanaProtocol.preservingChannelVolume(target, from: previous, enabled: false), target)
+        }
+        XCTAssertThrowsError(try KatanaProtocol.preservingChannelVolume(target, from: [], enabled: true))
+        var invalid = target
+        invalid[index].data[KatanaProtocol.channelVolumeOffset] = 101
+        XCTAssertThrowsError(try KatanaProtocol.preservingChannelVolume(target, from: invalid, enabled: true))
+    }
+
+    @MainActor
+    func testKeepVolumeDefaultsOnAndChoicePersists() throws {
+        let suite = "KatanaWorkbenchTests." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let controller = AmpConnection(preferences: preferences)
+        XCTAssertTrue(controller.keepVolume)
+        controller.keepVolume = false
+        XCTAssertFalse(AmpConnection(preferences: preferences).keepVolume)
+        controller.keepVolume = true
+        XCTAssertTrue(AmpConnection(preferences: preferences).keepVolume)
+    }
+
     func testFailedTransferRestoresAndVerifiesPreviousTone() throws {
         let old = KatanaBlock(key:"old",address:KatanaProtocol.temporary,data:[0])
         let target = KatanaBlock(key:"new",address:KatanaProtocol.temporary,data:[1])

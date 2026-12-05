@@ -77,6 +77,24 @@ enum KatanaProtocol {
             return result
         }
     }
+    static let channelVolumeOffset = 24
+
+    static func preservingChannelVolume(_ target: [KatanaBlock], from previous: [KatanaBlock], enabled: Bool) throws -> [KatanaBlock] {
+        guard enabled else { return target }
+        let key = "UserPatch%Patch_0"
+        let expectedAddress = temporary + 16
+        guard let old = previous.first(where: { $0.key == key }),
+              old.address == expectedAddress, old.data.count == 72,
+              old.data[channelVolumeOffset] <= 100,
+              let index = target.firstIndex(where: { $0.key == key }),
+              target[index].address == expectedAddress, target[index].data.count == 72 else {
+            throw KatanaError.message("Could not preserve channel volume. Nothing was loaded.")
+        }
+        var result = target
+        result[index].data[channelVolumeOffset] = old.data[channelVolumeOffset]
+        return result
+    }
+
     static func name(in blocks: [KatanaBlock]) -> String {
         guard let bytes = blocks.first(where: { $0.key == "UserPatch%PatchName" })?.data else { return "Unknown tone" }
         return String(decoding:bytes,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)

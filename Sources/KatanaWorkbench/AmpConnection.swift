@@ -12,11 +12,17 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var effects: [String: Bool] = [:]
     @Published private(set) var restoreURL: URL?
     @Published var errorMessage: String?
+    @Published var keepVolume: Bool {
+        didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
+    }
+    private let preferences: UserDefaults
     private let session: KatanaSession
     private let queue: DispatchQueue
     private let backupFolder: URL
 
-    init(backupFolder: URL? = nil) {
+    init(backupFolder: URL? = nil, preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        self.keepVolume = preferences.object(forKey: "keepChannelVolume") as? Bool ?? true
         let queue = DispatchQueue(label: "KatanaWorkbench.amp.operations")
         self.queue = queue
         self.session = KatanaSession(queue: queue)
@@ -95,16 +101,19 @@ final class AmpConnection: ObservableObject {
 
     func load(_ bytes: Data, tone: Int) {
         let folder = backupFolder
+        let preserveVolume = keepVolume
         perform { wire in
             let requested = try KatanaProtocol.blocks(from:bytes,tone:tone)
-            let target = KatanaProtocol.adaptedFor50(requested)
+            let adapted = KatanaProtocol.adaptedFor50(requested)
             _ = try wire.identify()
-            let previous = try wire.snapshot(target)
+            let previous = try wire.snapshot(adapted)
+            let target = try KatanaProtocol.preservingChannelVolume(adapted, from: previous, enabled: preserveVolume)
+            let volumeMessage = preserveVolume ? " Channel volume kept at \(target.first { $0.key == "UserPatch%Patch_0" }!.data[KatanaProtocol.channelVolumeOffset])." : " Preset channel volume applied."
             let backup = try Self.save(previous,in:folder)
             try Self.apply(target,previous:previous,wire:wire,backup:backup)
             let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
             return Result(name:KatanaProtocol.name(in:target),controls:controls,
-                message:"Loaded into temporary memory and read back successfully. Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire))
+                message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire))
         }
     }
 
