@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var handoff: PreparedLiveset?
     @State private var slotRequest: SlotSaveRequest?
     @State private var libraryRoute: LivesetLibraryView.Route?
+    @State private var showsTuner = false
     @ObservedObject var connection: AmpConnection
 
     var body: some View {
@@ -31,6 +32,16 @@ struct ContentView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
+                    Button { showsTuner.toggle() } label: {
+                        Label("Tuner", systemImage: "tuningfork")
+                            .font(.callout.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.mint)
+                    .popover(isPresented: $showsTuner, arrowEdge: .trailing) { TunerPopover() }
+                    .padding(.bottom, 4)
+                    Divider()
                     HStack {
                         Text("ON YOUR KATANA").font(.caption2.weight(.semibold))
                         Spacer()

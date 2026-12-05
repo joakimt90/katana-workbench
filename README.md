@@ -4,6 +4,8 @@ A native macOS preset library and direct USB/MIDI controller for Joakim's BOSS K
 
 ## Use
 
+**Tuner (build 19).** The sidebar button opens a chromatic A440 tuner using the Katana USB dry guitar channels. It listens only while the popover is open, saves no audio and changes no amp settings. First use asks macOS for audio input access.
+
 Connect USB and power on the amp. Open the app: it reads the current tone automatically and starts on **All tones**. When disconnected, the library stays usable, the Now playing bar names the cause and the next step, and Load buttons stay off until the amp answers. Every tone row has **Load on amp**: one click loads that tone, wherever the row is shown. Workbench backs up the current temporary tone, transfers the selected preset, and reads every transferred block back before reporting success. Start with MASTER low, then raise it comfortably while playing. In the library, arrow keys move a cursor, Return loads the tone under it and Space favorites it. These keys act only while the library is on screen and nothing is being typed or pressed. ⌘F jumps to search.
 
 **Sidebar.** Two fixed groups, Sound library and Amp, with six destinations and one colour per icon: Livesets indigo, Discover teal, Favorites pink, Connection green, Amp controls orange, Slots & FS-6 purple. A compact module at the bottom shows the four saved slot names last read from the amp, with Read slots when names have not been read and a link to slot management. Build 16 gives the Now playing footer its own layout row so it cannot cover the slot module. The sidebar cannot be hidden: build 14 takes the toolbar's Hide Sidebar button out through AppKit, because SwiftUI's own `toolbar(removing: .sidebarToggle)` has no effect on this macOS.
