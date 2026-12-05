@@ -45,11 +45,8 @@ struct ContentView: View {
                     .help("Import a BOSS Tone Studio liveset")
                 }
                 ToolbarItem(placement: .navigation) {
-                    HStack(spacing: 10) {
-                        Text("Katana Workbench").font(.headline)
-                        Text(Release.ticker).font(.headline).foregroundStyle(.red)
-                            .accessibilityLabel("Version \(Release.version)")
-                    }
+                    Text(Release.ticker).font(.headline).foregroundStyle(.red)
+                        .accessibilityLabel("Version \(Release.version)")
                 }
             }
         } detail: {
@@ -78,7 +75,6 @@ struct ContentView: View {
             NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
         .task { connection.startMonitoring() }
-        .background(WindowTitleHider())
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
@@ -258,17 +254,5 @@ private struct NowPlayingBar: View {
         .padding(.vertical, 9)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-    }
-}
-
-private struct WindowTitleHider: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { TitleHidingView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-}
-
-private final class TitleHidingView: NSView {
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        window?.titleVisibility = .hidden
     }
 }
