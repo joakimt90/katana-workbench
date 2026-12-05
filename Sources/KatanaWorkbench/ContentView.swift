@@ -3,7 +3,7 @@ import AppKit
 
 struct ContentView: View {
     @ObservedObject var library: LibraryStore
-    @State private var selection: String? = "shelf:all"
+    @State private var selection: String? = "shelf:livesets"
     @State private var searchText = ""
     private struct PreparedLiveset: Identifiable {
         let id = UUID()
@@ -12,35 +12,19 @@ struct ContentView: View {
         let tone: String?
     }
     @State private var handoff: PreparedLiveset?
-    @State private var selectedTone: Int?
+    @State private var libraryRoute: LivesetLibraryView.Route?
     @ObservedObject var connection: AmpConnection
-
-    private var selectedImport: ImportedLiveset? {
-        guard let selection, selection.hasPrefix("import:") else { return nil }
-        return library.livesets.first { "import:\($0.id)" == selection }
-    }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section("Sound library") {
-                    Label("All sounds", systemImage: "square.grid.2x2")
-                        .tag("shelf:all")
+                    Label("Livesets", systemImage: "books.vertical")
+                        .tag("shelf:livesets")
                     Label("Discover", systemImage: "sparkle.magnifyingglass")
                         .tag("shelf:discover")
                     Label("Favorites", systemImage: "heart")
                         .tag("shelf:favorites")
-                }
-                Section("My livesets") {
-                    if library.livesets.isEmpty {
-                        Button("Import a liveset…") { library.showImportPanel() }
-                            .buttonStyle(.borderless)
-                    } else {
-                        ForEach(library.livesets) { item in
-                            Label(item.filename, systemImage: "waveform")
-                                .tag("import:\(item.id)")
-                        }
-                    }
                 }
                 Section("Amp") {
                     Label("Connect & test", systemImage: "cable.connector")
@@ -71,12 +55,11 @@ struct ContentView: View {
                     ScrollView { AmpControlsView(connection: connection) }
                 } else if selection == "amp:setup" {
                     ampSetup
-                } else if let selection, selection.hasPrefix("shelf:") {
-                    shelfView(String(selection.dropFirst(6)))
-                } else if let item = selectedImport {
-                    importedDetail(item)
+                } else if selection == "shelf:discover" || selection == "shelf:favorites" {
+                    shelfView(selection == "shelf:discover" ? "discover" : "favorites")
                 } else {
-                    shelfView("all")
+                    LivesetLibraryView(library: library, connection: connection, route: $libraryRoute,
+                        loadTone: loadTone, prepareHandoff: prepareHandoff)
                 }
             }
             .padding(24)
@@ -89,8 +72,7 @@ struct ContentView: View {
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
-        .onChange(of: selection) { _, newSelection in
-            selectedTone = nil
+        .onChange(of: selection) { _, _ in
             searchText = ""
         }
         .sheet(isPresented: Binding(
@@ -122,7 +104,7 @@ struct ContentView: View {
 
     private func shelfView(_ shelf: String) -> some View {
         SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
-            showLiveset: { item in searchText = ""; selection = "import:\(item.id)" },
+            showLiveset: { item in libraryRoute = .liveset(item.id); selection = "shelf:livesets" },
             useInToneStudio: { prepareHandoff($0) }, connection: connection, loadTone: loadTone)
     }
 
@@ -179,64 +161,6 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(width: 590)
-    }
-
-    private func importedDetail(_ item: ImportedLiveset) -> some View {
-        let tones = item.toneNames.enumerated().filter { searchText.isEmpty || $0.element.localizedCaseInsensitiveContains(searchText) }
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(item.filename).font(.largeTitle.bold())
-            Text("\(item.toneNames.count) tones · \(item.device)")
-                .foregroundStyle(.secondary)
-            if !item.device.localizedCaseInsensitiveContains("KATANA") || !item.device.localizedCaseInsensitiveContains("MkII") {
-                Label("Check compatibility with Katana MkII before loading", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-            }
-            HStack {
-                Button(connection.checking ? "Working…" : "Load selected on amp") {
-                    if let index = selectedTone { loadTone(item, index:index) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(selectedTone == nil || connection.checking)
-                Button("Prepare for Tone Studio…") {
-                    prepareHandoff(item, tone: selectedTone.map { item.toneNames[$0] })
-                }
-                Button("Export original .tsl…") { library.showExportPanel(for: item) }
-                Button("All sounds") { searchText = ""; selection = "shelf:all" }
-            }
-            TextField("Find tones in this liveset", text: $searchText)
-                .textFieldStyle(.roundedBorder)
-            Divider()
-            Text("Choose a tone").font(.title2.bold())
-            Text("Select a tone, then Load selected on amp. The previous temporary tone is backed up; saved channels stay unchanged. Start with MASTER low.")
-                .font(.callout).foregroundStyle(.secondary)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(tones, id: \.offset) { index, name in
-                        HStack {
-                            Button { selectedTone = index } label: {
-                                HStack(spacing: 12) {
-                                    Text("\(index + 1)").foregroundStyle(.secondary).frame(width: 30, alignment: .trailing)
-                                    Text(name)
-                                    Spacer()
-                                    if !connection.checking && connection.loadedToneID == item.toneID(at: index) {
-                                        Label("On amp", systemImage: "speaker.wave.2")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .padding(10)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selectedTone == index ? .isSelected : [])
-                            ToneFavoriteButton(library: library, item: item, index: index)
-                                .padding(.trailing, 10)
-                        }
-                        .background(Color.accentColor.opacity(selectedTone == index ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-            }
-        }
     }
 
     private var slotGuide: some View {

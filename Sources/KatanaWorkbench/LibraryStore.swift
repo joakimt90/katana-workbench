@@ -9,6 +9,8 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var livesets: [ImportedLiveset] = []
     @Published private(set) var favoriteIDs: Set<String> = []
     @Published private(set) var sampleFiles: [String: String] = [:]
+    @Published private(set) var displayNames: [String: String] = [:]
+    @Published private(set) var collections: [ToneCollection] = []
     @Published var errorMessage: String?
     @Published var folderImportReport: String?
 
@@ -25,6 +27,8 @@ final class LibraryStore: ObservableObject {
                 livesets = index.livesets
                 favoriteIDs = index.favoriteIDs
                 sampleFiles = index.sampleFiles
+                displayNames = index.displayNames
+                collections = index.collections
             }
         } catch {
             canWrite = false
@@ -142,8 +146,67 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String]) throws {
-        try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles))
+    func displayName(for item: ImportedLiveset) -> String {
+        displayNames[item.id] ?? (item.toneNames.count == 1 ? item.toneNames[0] :
+            (item.filename as NSString).deletingPathExtension)
+    }
+
+    func source(for tone: ToneReference) -> ImportedLiveset? {
+        livesets.first { $0.id == tone.livesetID && $0.toneNames.indices.contains(tone.index) }
+    }
+
+    @discardableResult
+    func rename(_ item: ImportedLiveset, to name: String) -> Bool {
+        guard livesets.contains(where: { $0.id == item.id }) else { return false }
+        var names = displayNames
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        names[item.id] = trimmed.isEmpty ? nil : trimmed
+        return saveOrganization(names: names, collections: collections)
+    }
+
+    func saveCollection(id: UUID, name: String, tones: [ToneReference]) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !tones.isEmpty, Set(tones).count == tones.count,
+              tones.allSatisfy({ source(for: $0) != nil }) else {
+            errorMessage = "Enter a collection name and choose valid, distinct tones."
+            return false
+        }
+        let collection = ToneCollection(id: id, name: trimmed, tones: tones)
+        var updated = collections
+        if let index = updated.firstIndex(where: { $0.id == id }) {
+            updated[index] = collection
+        } else {
+            updated.append(collection)
+        }
+        return saveOrganization(names: displayNames, collections: updated)
+    }
+
+    @discardableResult
+    func removeCollection(id: UUID) -> Bool {
+        saveOrganization(names: displayNames, collections: collections.filter { $0.id != id })
+    }
+
+    private func saveOrganization(names: [String: String], collections: [ToneCollection]) -> Bool {
+        guard canWrite else {
+            errorMessage = "The library could not be read. Changes were not saved."
+            return false
+        }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          names: names, savedCollections: collections)
+            displayNames = names
+            self.collections = collections
+            return true
+        } catch {
+            errorMessage = "Could not save library organization: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String],
+                           names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil) throws {
+        try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+            displayNames: names ?? displayNames, collections: savedCollections ?? collections))
             .write(to: indexURL, options: .atomic)
     }
 

@@ -25,17 +25,17 @@ struct SoundShelfView: View {
         return library.livesets.flatMap { item in
             item.toneNames.indices.filter { index in
                 library.favoriteIDs.contains(item.toneID(at: index)) &&
-                    (searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
+                    (searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) ||
                      item.toneNames[index].localizedCaseInsensitiveContains(searchText))
             }.map { FavoriteTone(item: item, index: $0) }
         }
     }
 
     private var visibleImports: [ImportedLiveset] {
-        guard shelf == "all" || shelf == "favorites" else { return [] }
+        guard shelf == "favorites" else { return [] }
         return library.livesets.filter { item in
-            let inShelf = shelf == "all" || library.favoriteIDs.contains("liveset:" + item.id)
-            let matches = searchText.isEmpty || item.filename.localizedCaseInsensitiveContains(searchText) ||
+            let inShelf = library.favoriteIDs.contains("liveset:" + item.id)
+            let matches = searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) ||
                 item.toneNames.contains { $0.localizedCaseInsensitiveContains(searchText) }
             return inShelf && matches
         }
@@ -69,24 +69,10 @@ struct SoundShelfView: View {
                 if shelf == "favorites" {
                     Text("\(favoriteTones.count) tones · \(visibleImports.count) livesets · \(visiblePicks.count) catalogue")
                         .foregroundStyle(.secondary)
-                } else if shelf == "all" {
-                    Text("\(visibleImports.count) imported livesets")
-                        .foregroundStyle(.secondary)
                 } else {
                     Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
                         .foregroundStyle(.secondary)
                 }
-            }
-            if shelf == "all" {
-                HStack {
-                    Button("Import from Tone_files") { library.importToneFolder() }
-                        .buttonStyle(.borderedProminent)
-                        .help("Scan 101_GUITAR/Tone_files for compatible Katana MkII livesets.")
-                    Button("Import downloads") { library.importDownloads() }
-                    Button("Choose .tsl files…") { library.showImportPanel() }
-                }
-                Text("Drop MkII .tsl files into Tone_files, then click Import from Tone_files.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             if shelf == "discover" {
                 Picker("Sound style", selection: $discoveryStyle) {
@@ -110,7 +96,7 @@ struct SoundShelfView: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(shelf == "all" ? "Find imported sounds" : "Find sounds or creators", text: $searchText)
+                TextField("Find sounds or creators", text: $searchText)
                     .textFieldStyle(.plain)
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -208,7 +194,7 @@ struct SoundShelfView: View {
     private func importedCard(_ item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(item.filename).font(.headline)
+                Text(library.displayName(for: item)).font(.headline)
                 Spacer()
                 Button { library.toggleFavorite("liveset:" + item.id) } label: {
                     Image(systemName:library.favoriteIDs.contains("liveset:" + item.id) ? "heart.fill" : "heart")

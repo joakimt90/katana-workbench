@@ -43,6 +43,44 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(restored, items)
     }
 
+    @MainActor
+    func testLibraryOrganizationPersistsWithoutChangingToneIdentityOrOriginals() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Original.tsl")
+        let bytes = Data(#"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}},{"paramSet":{"UserPatch%PatchName":["42"]}}]]}"#.utf8)
+        try bytes.write(to: source)
+
+        let destination = folder.appendingPathComponent("library")
+        let store = LibraryStore(folder: destination)
+        store.importFiles([source])
+        let item = try XCTUnwrap(store.livesets.first)
+        let first = ToneReference(livesetID: item.id, index: 0)
+        let second = ToneReference(livesetID: item.id, index: 1)
+        let invalid = ToneReference(livesetID: item.id, index: 2)
+        let id = UUID()
+        XCTAssertTrue(store.rename(item, to: "  Short title  "))
+        XCTAssertFalse(store.saveCollection(id: id, name: "Invalid", tones: [invalid]))
+        XCTAssertFalse(store.saveCollection(id: id, name: "Duplicate", tones: [first, first]))
+        XCTAssertTrue(store.saveCollection(id: id, name: "Practice", tones: [second, first]))
+        store.toggleFavorite(item.toneID(at: 1))
+        store.importFiles([source])
+
+        let reopened = LibraryStore(folder: destination)
+        let restored = try XCTUnwrap(reopened.livesets.first)
+        XCTAssertEqual(reopened.livesets.count, 1)
+        XCTAssertEqual(restored.filename, "Original.tsl")
+        XCTAssertEqual(reopened.displayName(for: restored), "Short title")
+        XCTAssertEqual(reopened.collections, [ToneCollection(id: id, name: "Practice", tones: [second, first])])
+        XCTAssertEqual(reopened.source(for: second)?.toneNames[1], "B")
+        XCTAssertTrue(reopened.favoriteIDs.contains(restored.toneID(at: 1)))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened.originalURL(for: restored))), bytes)
+        XCTAssertTrue(reopened.removeCollection(id: id))
+        XCTAssertTrue(LibraryStore(folder: destination).collections.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
     func testImportPersistsAndExportsExactBytes() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

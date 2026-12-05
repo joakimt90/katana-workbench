@@ -10,17 +10,34 @@ struct ImportedLiveset: Codable, Identifiable, Equatable {
     func toneID(at index: Int) -> String { "tone:\(id):\(index)" }
 }
 
+struct ToneReference: Codable, Hashable {
+    let livesetID: String
+    let index: Int
+}
+
+struct ToneCollection: Codable, Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let tones: [ToneReference]
+}
+
 struct LibraryIndex: Codable {
     var livesets: [ImportedLiveset] = []
     var favoriteIDs: Set<String> = []
     var sampleFiles: [String: String] = [:]
 
-    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs, sampleFiles }
+    var displayNames: [String: String] = [:]
+    var collections: [ToneCollection] = []
 
-    init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:]) {
+    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs, sampleFiles, displayNames, collections }
+
+    init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
+         displayNames: [String: String] = [:], collections: [ToneCollection] = []) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
         self.sampleFiles = sampleFiles
+        self.displayNames = displayNames
+        self.collections = collections
     }
 
     init(from decoder: Decoder) throws {
@@ -28,6 +45,8 @@ struct LibraryIndex: Codable {
         livesets = try container.decode([ImportedLiveset].self, forKey: .livesets)
         favoriteIDs = try container.decodeIfPresent(Set<String>.self, forKey: .favoriteIDs) ?? []
         sampleFiles = try container.decodeIfPresent([String: String].self, forKey: .sampleFiles) ?? [:]
+        displayNames = try container.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
+        collections = try container.decodeIfPresent([ToneCollection].self, forKey: .collections) ?? []
     }
 }
 
