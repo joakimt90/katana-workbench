@@ -213,6 +213,8 @@ final class GuitarTuner: ObservableObject {
 }
 
 struct TunerPopover: View {
+    @ObservedObject var connection: AmpConnection
+    let showConnection: () -> Void
     @StateObject private var tuner = GuitarTuner()
 
     var body: some View {
@@ -254,12 +256,21 @@ struct TunerPopover: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer().frame(height: 32)
             }
-            Label(tuner.message, systemImage: abs(tuner.reading?.cents ?? 100) <= 5 ? "checkmark.circle.fill" : "waveform")
-                .foregroundStyle(abs(tuner.reading?.cents ?? 100) <= 5 ? .green : .secondary)
-                .font(.callout)
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: abs(tuner.reading?.cents ?? 100) <= 5 ? "checkmark.circle.fill" : "waveform")
+                Text(tuner.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(abs(tuner.reading?.cents ?? 100) <= 5 ? .green : .secondary)
+            .font(.callout)
+            if connection.currentName == nil {
+                Button("Open Connection") { showConnection() }
+                    .controlSize(.small)
+            }
         }
         .padding(18)
-        .frame(width: 280)
+        .frame(width: 320)
         .onAppear { tuner.start() }
         .onDisappear { tuner.stop() }
     }

@@ -7,6 +7,7 @@ struct SoundShelfView: View {
     @State private var discoveryStyle: SoundStyle?
     @State private var showInLibrary = false
     @State private var sampleToRemove: String?
+    @State private var toneToHide: FavoriteTone?
     let shelf: String
     @Binding var searchText: String
     let showLiveset: (ImportedLiveset) -> Void
@@ -78,7 +79,7 @@ struct SoundShelfView: View {
                 }
             }
             if shelf == "discover" {
-                Toggle("Show packs in library", isOn: $showInLibrary)
+                Toggle("Show already imported packs", isOn: $showInLibrary)
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 Picker("Sound style", selection: $discoveryStyle) {
@@ -170,6 +171,17 @@ struct SoundShelfView: View {
         } message: {
             Text("The copied recording will be removed from this app. Your original audio file stays where it is.")
         }
+        .alert("Hide tone from library?", isPresented: Binding(
+            get: { toneToHide != nil }, set: { if !$0 { toneToHide = nil } }
+        )) {
+            Button("Hide tone", role: .destructive) {
+                if let toneToHide { _ = library.setToneHidden(toneToHide.id, hidden: true) }
+                toneToHide = nil
+            }
+            Button("Cancel", role: .cancel) { toneToHide = nil }
+        } message: {
+            Text("The original .tsl and imported copy stay intact. Restore the tone in Livesets → Manage library.")
+        }
     }
 
     private func favoriteToneRow(_ item: ImportedLiveset, index: Int) -> some View {
@@ -192,6 +204,10 @@ struct SoundShelfView: View {
             Menu {
                 Button("Save to amp slot…") { saveToSlot(item, index) }
                     .disabled(connection.slotGate != .ready)
+                Divider()
+                Button("Hide tone from library…", role: .destructive) {
+                    toneToHide = FavoriteTone(item: item, index: index)
+                }
             } label: {
                 Label("More actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
@@ -258,8 +274,11 @@ struct SoundShelfView: View {
                 Button("In library · View tones") { showLiveset(owned) }
                     .controlSize(.small)
             } else if let pending = pendingDownload(for: pick) {
-                Button("Downloaded · Import pack") { library.importFiles([pending]) }
+                Text("Downloaded to Tone_files · ready to import")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Import downloaded pack") { library.importFiles([pending]) }
                     .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
             }
             HStack(spacing: 12) {
                 if let url = library.sampleURL(for: pick.id) {
@@ -281,18 +300,18 @@ struct SoundShelfView: View {
                 } else if pendingDownload(for: pick) == nil {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
                 }
-                if library.sampleURL(for: pick.id) != nil {
-                    Menu {
+                Menu {
+                    if library.sampleURL(for: pick.id) != nil {
                         Button("Replace audio…") {
                             player.stop()
                             library.showSamplePanel(for: pick.id)
                         }
                         Button("Remove audio…", role: .destructive) { sampleToRemove = pick.id }
-                    } label: {
-                        Label("Recording", systemImage: "ellipsis.circle")
+                    } else {
+                        Button("Attach audio…") { library.showSamplePanel(for: pick.id) }
                     }
-                } else {
-                    Button("Attach audio…") { library.showSamplePanel(for: pick.id) }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
                 }
             }
             .controlSize(.small)

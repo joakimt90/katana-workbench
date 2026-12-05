@@ -39,7 +39,12 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(.mint)
-                    .popover(isPresented: $showsTuner, arrowEdge: .trailing) { TunerPopover() }
+                    .popover(isPresented: $showsTuner, arrowEdge: .trailing) {
+                        TunerPopover(connection: connection, showConnection: {
+                            showsTuner = false
+                            selection = "amp:connect"
+                        })
+                    }
                     .padding(.bottom, 4)
                     Divider()
                     HStack {
@@ -88,7 +93,9 @@ struct ContentView: View {
             Group {
                 if selection == "amp:connect" {
                     ConnectionSetupView(connection: connection,
-                        metalTest: library.livesets.first { $0.toneNames.contains("5150") },
+                        metalTest: library.sortedLivesets().first { item in
+                            item.toneNames.indices.contains { item.toneNames[$0] == "5150" && !library.isHidden(item, index: $0) }
+                        },
                         loadTest: { item in
                             if let index = item.toneNames.firstIndex(of: "5150") { loadTone(item, index: index) }
                         }, showControls: { selection = "amp:controls" })

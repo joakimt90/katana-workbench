@@ -47,6 +47,9 @@ struct LivesetLibraryView: View {
     @State private var singlesExpanded = false
     @State private var editor: Editor?
     @State private var collectionToRemove: ToneCollection?
+    @State private var toneToHide: Tone?
+    @State private var livesetToHide: ImportedLiveset?
+    @State private var showsManager = false
     @State private var cursor: String?
     @FocusState private var searchFocused: Bool
 
@@ -58,6 +61,9 @@ struct LivesetLibraryView: View {
         Dictionary(grouping: allTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) }
     }
     private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.allCases }
+    private var visibleToneCount: Int {
+        shownCategories.reduce(0) { $0 + (groupedTones[$1]?.count ?? 0) }
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -70,7 +76,7 @@ struct LivesetLibraryView: View {
             }
             switch route {
             case .liveset(let id):
-                if let item = library.livesets.first(where: { $0.id == id }) {
+                if let item = library.sortedLivesets().first(where: { $0.id == id }) {
                     detail(title: library.displayName(for: item), tones: tones(item), item: item)
                 } else {
                     unavailableDetail
@@ -96,6 +102,29 @@ struct LivesetLibraryView: View {
                 }
             )
         }
+        .sheet(isPresented: $showsManager) { LibraryManagementSheet(library: library) }
+        .confirmationDialog("Hide “\(toneToHide?.name ?? "")” from the library?", isPresented: Binding(
+            get: { toneToHide != nil }, set: { if !$0 { toneToHide = nil } }
+        ), titleVisibility: .visible) {
+            Button("Hide tone", role: .destructive) {
+                if let toneToHide { _ = library.setToneHidden(toneToHide.id, hidden: true) }
+                toneToHide = nil
+            }
+            Button("Cancel", role: .cancel) { toneToHide = nil }
+        } message: {
+            Text("The original .tsl and app copy stay intact. Restore this tone from Manage library.")
+        }
+        .confirmationDialog("Hide “\(livesetToHide.map { library.displayName(for: $0) } ?? "")” from the library?", isPresented: Binding(
+            get: { livesetToHide != nil }, set: { if !$0 { livesetToHide = nil } }
+        ), titleVisibility: .visible) {
+            Button("Hide liveset", role: .destructive) {
+                if let livesetToHide, library.setLivesetHidden(livesetToHide.id, hidden: true) { route = nil }
+                livesetToHide = nil
+            }
+            Button("Cancel", role: .cancel) { livesetToHide = nil }
+        } message: {
+            Text("Its tones disappear from Workbench, but the original .tsl and app copy stay intact. Restore it from Manage library.")
+        }
     }
 
     private var landing: some View {
@@ -103,7 +132,11 @@ struct LivesetLibraryView: View {
             HStack {
                 Text(mode == .tones ? "All tones" : "Livesets").font(.largeTitle.bold())
                 Spacer()
-                Text("\(library.livesets.count) \(library.livesets.count == 1 ? "liveset" : "livesets") · \(toneCount(allTones.count))").foregroundStyle(.secondary)
+                Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " +
+                     (mode == .tones && (!term.isEmpty || categoryFilter != nil)
+                      ? "\(visibleToneCount) of \(toneCount(allTones.count))"
+                      : toneCount(allTones.count)))
+                    .foregroundStyle(.secondary)
                 Menu("Import") {
                     Button("Import from Tone_files") { library.importToneFolder() }
                     Button("Import downloads") { library.importDownloads() }
@@ -112,6 +145,7 @@ struct LivesetLibraryView: View {
                 .fixedSize()
                 Button("New collection…") { editor = Editor() }
                     .disabled(allTones.isEmpty)
+                Button("Manage library…") { showsManager = true }
             }
             HStack(spacing: 12) {
                 Picker("Library view", selection: $mode) {
@@ -171,7 +205,7 @@ struct LivesetLibraryView: View {
                                 if let tones = grouped[category], !tones.isEmpty {
                                     Section {
                                         if layout == .grid {
-                                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
+                                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 8)], spacing: 8) {
                                                 ForEach(tones) { tone in toneTile(tone, category: category) }
                                             }
                                             .padding(.bottom, 8)
@@ -227,9 +261,9 @@ struct LivesetLibraryView: View {
         return Group {
             if collections.isEmpty && items.isEmpty {
                 ContentUnavailableView(
-                    library.livesets.isEmpty ? "No imported livesets" : "No matching livesets",
+                    library.sortedLivesets().isEmpty ? "No visible livesets" : "No matching livesets",
                     systemImage: "books.vertical",
-                    description: Text(library.livesets.isEmpty ? "Use Import to add Katana MkII .tsl files." : "Try a tone name or source filename.")
+                    description: Text(library.sortedLivesets().isEmpty ? "Use Import to add .tsl files, or restore hidden items in Manage library." : "Try a tone name or source filename.")
                 )
             } else {
                 ScrollView {
@@ -265,7 +299,7 @@ struct LivesetLibraryView: View {
 
     private func livesetRow(_ item: ImportedLiveset) -> some View {
         HStack(spacing: 8) {
-            libraryRow(library.displayName(for: item), count: item.toneNames.count, icon: "waveform",
+            libraryRow(library.displayName(for: item), count: tones(item).count, icon: "waveform",
                        tint: .accentColor, target: .liveset(item.id), origin: item.origin)
                 .help(item.filename)
             let favorite = library.favoriteIDs.contains("liveset:" + item.id)
@@ -307,9 +341,11 @@ struct LivesetLibraryView: View {
                 Spacer()
                 if let item {
                     Button("Rename…") { editor = Editor(item: item, name: library.displayName(for: item)) }
-                    Menu("Original file") {
+                    Menu("Liveset actions") {
                         Button("Export original .tsl…") { library.showExportPanel(for: item) }
                         Button("Prepare for Tone Studio…") { prepareHandoff(item, nil) }
+                        Divider()
+                        Button("Hide liveset from library…", role: .destructive) { livesetToHide = item }
                     }
                     .fixedSize()
                 }
@@ -405,13 +441,15 @@ struct LivesetLibraryView: View {
                 Divider()
                 Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }
                     .disabled(connection.slotGate != .ready)
+                Divider()
+                Button("Hide tone from library…", role: .destructive) { toneToHide = tone }
             } label: {
                 Label("Tone actions", systemImage: "tag").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Category and more actions for \(tone.name)")
-            .help("Change category, or save to a saved amp channel")
+            .help("Change category, save to an amp slot, or hide from the library")
                 Button("Load on amp") { loadTone(tone.item, tone.index) }
                     .disabled(!connection.canLoad)
                     .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(tone.name) on the amp")
@@ -445,7 +483,10 @@ struct LivesetLibraryView: View {
     }
 
     private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false) -> some View {
-        let source = library.displayName(for: tone.item)
+        let defaultSource = library.displayName(for: tone.item)
+        let filenameSource = (tone.item.filename as NSString).deletingPathExtension
+        let source = !term.isEmpty && !tone.name.localizedCaseInsensitiveContains(term) &&
+            tone.item.filename.localizedCaseInsensitiveContains(term) ? filenameSource : defaultSource
         let showName = showSource && source != tone.name
         let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         return layout {
@@ -462,7 +503,7 @@ struct LivesetLibraryView: View {
     }
 
     private func tones(_ item: ImportedLiveset) -> [Tone] {
-        item.toneNames.indices.map { Tone(item: item, index: $0) }
+        item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { Tone(item: item, index: $0) }
     }
 
     private func resolved(_ collection: ToneCollection) -> [Tone] {
@@ -482,7 +523,7 @@ struct LivesetLibraryView: View {
     /// Rows in the order they are shown; the cursor moves over these.
     private var keyRows: [Tone] {
         switch route {
-        case .liveset(let id): library.livesets.first(where: { $0.id == id }).map { tones($0) } ?? []
+        case .liveset(let id): library.sortedLivesets().first(where: { $0.id == id }).map { tones($0) } ?? []
         case .collection(let id): library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []
         case nil: layout == .list ? shownCategories.flatMap { groupedTones[$0] ?? [] } : []
         }
@@ -554,6 +595,10 @@ struct LivesetLibraryView: View {
                     }
                     .frame(minHeight: 270)
                     Text("\(draft.tones.count) selected").font(.caption).foregroundStyle(.secondary)
+                    if draft.tones.contains(where: { ref in !allTones.contains(where: { $0.reference == ref }) }) {
+                        Text("Hidden tones stay in this collection. Restore them in Manage library to view or remove them.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 HStack {
                     Spacer()
@@ -574,6 +619,152 @@ struct LivesetLibraryView: View {
                     .contains { $0.localizedCaseInsensitiveContains(filter) }
             }
         }
+    }
+}
+
+private struct LibraryManagementSheet: View {
+    private enum Page: String, CaseIterable, Identifiable {
+        case hidden = "Hidden items"
+        case errors = "File errors"
+        var id: Self { self }
+    }
+
+    private struct HiddenTone: Identifiable {
+        let item: ImportedLiveset
+        let index: Int
+        var id: String { item.toneID(at: index) }
+    }
+
+    @ObservedObject var library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var page: Page = .hidden
+
+    private var hiddenLivesets: [ImportedLiveset] {
+        library.livesets.filter { library.hiddenLivesetIDs.contains($0.id) }
+            .sorted { library.displayName(for: $0).localizedCaseInsensitiveCompare(library.displayName(for: $1)) == .orderedAscending }
+    }
+
+    private var hiddenTones: [HiddenTone] {
+        library.livesets.flatMap { item in
+            item.toneNames.indices.filter { library.hiddenToneIDs.contains(item.toneID(at: $0)) }
+                .map { HiddenTone(item: item, index: $0) }
+        }
+        .sorted { $0.item.toneNames[$0.index].localizedCaseInsensitiveCompare($1.item.toneNames[$1.index]) == .orderedAscending }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Manage library").font(.title2.bold())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            Picker("Manage library", selection: $page) {
+                ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 260)
+            if page == .hidden { hiddenPage } else { errorsPage }
+            Text("Hiding never deletes the original .tsl file or Workbench's imported copy.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .frame(width: 680, height: 490)
+    }
+
+    private var hiddenPage: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if hiddenLivesets.isEmpty && hiddenTones.isEmpty {
+                    ContentUnavailableView("Nothing hidden", systemImage: "eye",
+                        description: Text("Hidden livesets and tones will appear here for restoration."))
+                }
+                if !hiddenLivesets.isEmpty {
+                    Text("Livesets").font(.headline)
+                    ForEach(hiddenLivesets) { item in
+                        managementRow(library.displayName(for: item), detail: item.filename, action: "Restore") {
+                            _ = library.setLivesetHidden(item.id, hidden: false)
+                        }
+                    }
+                }
+                if !hiddenTones.isEmpty {
+                    Text("Tones").font(.headline).padding(.top, 8)
+                    ForEach(hiddenTones) { tone in
+                        managementRow(tone.item.toneNames[tone.index],
+                                      detail: library.displayName(for: tone.item) +
+                                          (library.hiddenLivesetIDs.contains(tone.item.id) ? " · liveset also hidden" : ""),
+                                      action: "Restore") {
+                            _ = library.setToneHidden(tone.id, hidden: false)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var errorsPage: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Failed .tsl imports are listed here with their errors.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Scan Tone_files") { library.importToneFolder() }
+                }
+                let active = library.failedImports.filter { !$0.hidden }
+                let hidden = library.failedImports.filter(\.hidden)
+                if active.isEmpty && hidden.isEmpty {
+                    ContentUnavailableView("No file errors", systemImage: "checkmark.circle",
+                        description: Text("Files that fail to import will appear here with the reason."))
+                }
+                if !active.isEmpty {
+                    Text("Needs attention · \(active.count)").font(.headline)
+                    ForEach(active) { failure in errorRow(failure) }
+                }
+                if !hidden.isEmpty {
+                    Text("Hidden errors · \(hidden.count)").font(.headline).padding(.top, 8)
+                    ForEach(hidden) { failure in errorRow(failure) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func errorRow(_ failure: FailedImport) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(failure.filename).fontWeight(.medium).lineLimit(1)
+                Text(failure.message).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(failure.attemptedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
+            .help(failure.id + "\n" + failure.message)
+            Spacer(minLength: 8)
+            if !failure.hidden {
+                Button("Retry") { library.retryFailedImport(failure.id) }
+            }
+            Button(failure.hidden ? "Show" : "Hide") {
+                _ = library.setFailedImportHidden(failure.id, hidden: !failure.hidden)
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func managementRow(_ title: String, detail: String, action: String,
+                               perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(action, action: perform)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

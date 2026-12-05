@@ -5,26 +5,43 @@ struct ConnectionSetupView: View {
     let metalTest: ImportedLiveset?
     let loadTest: (ImportedLiveset) -> Void
     let showControls: () -> Void
+    @State private var showsDetails = false
 
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("Connection").font(.largeTitle.bold())
-                Text("Connect USB and power on your Katana. Workbench reads and loads tones directly; Tone Studio is optional.")
-                    .foregroundStyle(.secondary)
-                Text(connection.issue?.line ?? connection.status).font(.headline)
-                Text(connection.detail).font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    Button("Read amp") { connection.check() }
-                    Button("Amp controls",action:showControls)
-                    Button("Restore previous tone") { connection.restore() }
-                        .disabled(connection.restoreURL == nil || connection.currentName == nil)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(connection.checking ? "Checking Katana…" : connection.currentName == nil ? (connection.issue?.line ?? "Katana not connected") : "Katana connected",
+                          systemImage: connection.currentName == nil ? "cable.connector" : "checkmark.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(connection.currentName == nil ? .orange : .green)
+                    if connection.currentName == nil {
+                        Text(connection.issue == nil || connection.issue == .unplugged
+                             ? "1. Switch on the Katana-50 MkII.  2. Connect its USB cable.  3. Try again."
+                             : "Follow the message above, then try again.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(connection.status).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Button(connection.currentName == nil ? "Retry connection" : "Read amp") {
+                            connection.check(reportErrors: false)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Amp controls", action: showControls).disabled(connection.currentName == nil)
+                        Button("Restore previous tone") { connection.restore() }
+                            .disabled(connection.restoreURL == nil || connection.currentName == nil)
+                    }
+                    .disabled(connection.checking)
                 }
-                .disabled(connection.checking)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
                 Divider()
-                Text("Metal test · 5150").font(.title2.bold())
+                Text("Test a metal tone · 5150").font(.title2.bold())
                 if let metalTest {
-                    Text("Load the 5150 tone from High Gain Tones. Workbench first backs up the current temporary tone, transfers the preset, then reads it back to verify. A failed transfer triggers a verified restore.")
+                    Text("Loads a temporary tone from High Gain Tones. Your four saved channels stay unchanged.")
                     Button(connection.checking ? "Working…" : "Load 5150 on amp") { loadTest(metalTest) }
                         .buttonStyle(.borderedProminent)
                         .disabled(!connection.canLoad)
@@ -34,16 +51,20 @@ struct ConnectionSetupView: View {
                 }
                 Text("Start with MASTER low, play, then raise it comfortably. Loading changes the current sound immediately. Saved channels are untouched; this temporary tone is lost when another channel is selected or the amp is powered off.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let url = connection.restoreURL {
-                    Text(connection.restoreName.map { name in
-                        "Restore brings back \(name) (backup \(connection.restoreDate.map { AmpConnection.backupStamp($0) } ?? "time unknown")). File: \(url.lastPathComponent)"
-                    } ?? "Previous tone backup: \(url.lastPathComponent)")
-                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                }
                 Divider()
-                Text("Scope").font(.headline)
-                Text("Direct loading and controls are verified for Katana-50 MkII. Presets for other generations are rejected. Send/Return is disabled during transfer because this model has no effects loop. Saving to the four saved channels (Slots & FS-6) follows the official Tone Studio protocol and is tested against a simulated amp, but has not yet been run on a real amp. Detailed effect parameters and automatic audio recording still need implementation.")
-                    .font(.callout).foregroundStyle(.secondary)
+                DisclosureGroup("Technical details", isExpanded: $showsDetails) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(connection.detail).font(.callout)
+                        if let url = connection.restoreURL {
+                            Text("Temporary tone backup: \(connection.restoreName ?? "previous tone") · \(connection.restoreDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "time unknown")")
+                            Text(url.lastPathComponent).textSelection(.enabled)
+                        }
+                        Text("Direct loading and controls are verified for Katana-50 MkII. Other generations are rejected. Saved-channel writing has been tested with a simulated amp, but not yet on a real amp.")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                }
             }
             .frame(maxWidth:.infinity,alignment:.leading)
         }

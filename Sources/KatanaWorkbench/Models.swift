@@ -65,6 +65,14 @@ struct ToneCollection: Codable, Identifiable, Equatable {
     let tones: [ToneReference]
 }
 
+struct FailedImport: Codable, Identifiable, Equatable {
+    let id: String
+    let filename: String
+    let message: String
+    let attemptedAt: Date
+    var hidden: Bool
+}
+
 enum ToneCategory: String, Codable, CaseIterable, Identifiable {
     case metal = "Metal"
     case distortion = "Distortion"
@@ -101,7 +109,10 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
             if has(["distort", "highgain", "growl"]) || label.localizedCaseInsensitiveContains("high gain") { return .distortion }
             return nil
         }
-        return category(in: name) ?? (item.toneNames.count == 1 ? category(in: item.filename) : nil) ?? .uncategorized
+        if let named = category(in: name) { return named }
+        if item.filename.localizedCaseInsensitiveContains("octavefuzz") ||
+            item.filename.localizedCaseInsensitiveContains("octafuzz") { return .octave }
+        return (item.toneNames.count == 1 ? category(in: item.filename) : nil) ?? .uncategorized
     }
 }
 
@@ -113,17 +124,27 @@ struct LibraryIndex: Codable {
     var displayNames: [String: String] = [:]
     var collections: [ToneCollection] = []
     var toneCategories: [String: ToneCategory] = [:]
+    var hiddenLivesetIDs: Set<String> = []
+    var hiddenToneIDs: Set<String> = []
+    var failedImports: [FailedImport] = []
 
-    enum CodingKeys: String, CodingKey { case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories }
+    enum CodingKeys: String, CodingKey {
+        case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories
+        case hiddenLivesetIDs, hiddenToneIDs, failedImports
+    }
 
     init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
-         displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:]) {
+         displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:],
+         hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], failedImports: [FailedImport] = []) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
         self.sampleFiles = sampleFiles
         self.displayNames = displayNames
         self.collections = collections
         self.toneCategories = toneCategories
+        self.hiddenLivesetIDs = hiddenLivesetIDs
+        self.hiddenToneIDs = hiddenToneIDs
+        self.failedImports = failedImports
     }
 
     init(from decoder: Decoder) throws {
@@ -134,6 +155,9 @@ struct LibraryIndex: Codable {
         displayNames = try container.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
         collections = try container.decodeIfPresent([ToneCollection].self, forKey: .collections) ?? []
         toneCategories = try container.decodeIfPresent([String: ToneCategory].self, forKey: .toneCategories) ?? [:]
+        hiddenLivesetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenLivesetIDs) ?? []
+        hiddenToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenToneIDs) ?? []
+        failedImports = try container.decodeIfPresent([FailedImport].self, forKey: .failedImports) ?? []
     }
 }
 

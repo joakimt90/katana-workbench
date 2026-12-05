@@ -27,7 +27,7 @@ struct AmpSlotsView: View {
                     Text("Slots & FS-6").font(.largeTitle.bold())
                     Spacer()
                     Button(connection.checking ? "Working…" : "Read slots") { connection.readSlots() }
-                        .disabled(connection.checking)
+                        .disabled(connection.checking || connection.currentName == nil)
                         .help("Read the four saved names from the amp. Changes nothing.")
                 }
                 Text("The Katana-50 MkII keeps four saved channels. “Load on amp” only uses temporary memory. Saving here overwrites a channel for good: every save asks first and keeps a backup of what was there.")
@@ -66,7 +66,7 @@ struct AmpSlotsView: View {
                 .foregroundStyle(name == nil ? .secondary : .primary)
                 .help(name ?? "Use Read slots to see what this channel holds.")
                 .accessibilityLabel("\(slot.title): \(name ?? "not read yet")")
-            Text(name == nil ? "Use Read slots." : name == SlotStore.factoryName ? "Keeps the factory name." : "Read from the amp.")
+            Text(name == nil ? (connection.currentName == nil ? "Connect the amp to read this slot." : "Use Read slots.") : name == SlotStore.factoryName ? "Keeps the factory name." : "Read from the amp.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Save a tone here…") { save(SlotSaveRequest(slot: slot)) }
                 .disabled(gate != .ready)
@@ -76,8 +76,13 @@ struct AmpSlotsView: View {
                 Divider()
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Backup: \(backup.record.name)").font(.caption).lineLimit(1)
-                        Text(AmpConnection.backupStamp(backup.record.createdAt)).font(.caption2).foregroundStyle(.secondary)
+                        Text("Local backup · \(backup.record.name)").font(.caption).lineLimit(1)
+                        Text(backup.record.createdAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption2).foregroundStyle(.secondary)
+                        if name == nil {
+                            Text("This may differ from the amp's current tone.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     Spacer(minLength: 0)
                     Button("Put back…") { save(SlotSaveRequest(slot: slot, backup: backup.url)) }
@@ -303,7 +308,7 @@ struct SlotSaveSheet: View {
                     .controlSize(.small)
             }
             if let backup {
-                Text("Backup “\(backup.name)” from \(AmpConnection.backupStamp(backup.createdAt))").font(.headline)
+                Text("Local backup “\(backup.name)” from \(backup.createdAt.formatted(date: .abbreviated, time: .shortened))").font(.headline)
                 Text("This writes the backup back into the channel it came from.").font(.caption).foregroundStyle(.secondary)
             }
         }

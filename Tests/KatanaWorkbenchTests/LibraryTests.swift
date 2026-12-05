@@ -49,6 +49,72 @@ final class LibraryTests: XCTestCase {
                                     toneNames: ["CLEAN", "Oct Fuzz", "Mystery", "Shimmer Delay"], importedAt: Date())
         XCTAssertEqual(mixed.toneNames.indices.map { ToneCategory.suggested(for: mixed, index: $0) },
                        [.clean, .octave, .uncategorized, .ambient])
+        let octaveSet = ImportedLiveset(id: "octave", filename: "octavefuzznumbertwo.tsl", device: "KATANA MkII",
+                                         toneNames: ["royal blud", "royal blud 2"], importedAt: Date())
+        XCTAssertEqual(ToneCategory.suggested(for: octaveSet, index: 0), .octave)
+    }
+
+    @MainActor
+    func testHiddenTonesAndLivesetsSurviveRescanAndCanBeRestored() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Original.tsl")
+        let bytes = Data(#"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}},{"paramSet":{"UserPatch%PatchName":["42"]}}]]}"#.utf8)
+        try bytes.write(to: source)
+        let destination = folder.appendingPathComponent("library")
+        let store = LibraryStore(folder: destination)
+        store.importFiles([source])
+        let item = try XCTUnwrap(store.livesets.first)
+        let hiddenTone = item.toneID(at: 0)
+        store.toggleFavorite(hiddenTone)
+        XCTAssertTrue(store.setToneHidden(hiddenTone, hidden: true))
+        XCTAssertEqual(store.sortedTones().count, 1)
+        XCTAssertNil(store.source(for: ToneReference(livesetID: item.id, index: 0)))
+        let collectionID = UUID()
+        let hiddenReference = ToneReference(livesetID: item.id, index: 0)
+        XCTAssertTrue(store.saveCollection(id: collectionID, name: "Hidden tone collection", tones: [hiddenReference]))
+        XCTAssertTrue(store.setLivesetHidden(item.id, hidden: true))
+        XCTAssertTrue(store.sortedLivesets().isEmpty)
+        store.importFiles([source])
+
+        let reopened = LibraryStore(folder: destination)
+        XCTAssertTrue(reopened.sortedTones().isEmpty)
+        XCTAssertTrue(reopened.hiddenToneIDs.contains(hiddenTone))
+        XCTAssertTrue(reopened.favoriteIDs.contains(hiddenTone))
+        XCTAssertTrue(reopened.saveCollection(id: collectionID, name: "Renamed collection", tones: [hiddenReference]))
+        XCTAssertEqual(reopened.collections.first(where: { $0.id == collectionID })?.tones, [hiddenReference])
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened.originalURL(for: item))), bytes)
+        XCTAssertTrue(reopened.setLivesetHidden(item.id, hidden: false))
+        XCTAssertEqual(reopened.sortedTones().count, 1)
+        XCTAssertTrue(reopened.setToneHidden(hiddenTone, hidden: false))
+        XCTAssertEqual(LibraryStore(folder: destination).sortedTones().count, 2)
+    }
+
+    @MainActor
+    func testFailedImportHasSeparateHideAndRetryHistory() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("broken.tsl")
+        try Data("{}".utf8).write(to: source)
+        let destination = folder.appendingPathComponent("library")
+        let store = LibraryStore(folder: destination)
+        store.importFiles([source])
+        let failed = try XCTUnwrap(store.failedImports.first)
+        XCTAssertEqual(failed.filename, "broken.tsl")
+        XCTAssertFalse(failed.message.isEmpty)
+        XCTAssertTrue(store.setFailedImportHidden(failed.id, hidden: true))
+        let reopened = LibraryStore(folder: destination)
+        XCTAssertTrue(reopened.failedImports.first?.hidden == true)
+
+        let valid = Data(#"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}}]]}"#.utf8)
+        try valid.write(to: source, options: .atomic)
+        reopened.retryFailedImport(failed.id)
+        XCTAssertTrue(reopened.failedImports.isEmpty)
+        XCTAssertEqual(reopened.livesets.count, 1)
+        XCTAssertEqual(try Data(contentsOf: source), valid)
     }
 
     @MainActor

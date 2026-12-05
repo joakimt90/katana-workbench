@@ -12,6 +12,9 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var displayNames: [String: String] = [:]
     @Published private(set) var collections: [ToneCollection] = []
     @Published private(set) var toneCategories: [String: ToneCategory] = [:]
+    @Published private(set) var hiddenLivesetIDs: Set<String> = []
+    @Published private(set) var hiddenToneIDs: Set<String> = []
+    @Published private(set) var failedImports: [FailedImport] = []
     @Published var errorMessage: String?
     @Published var folderImportReport: String?
 
@@ -35,6 +38,9 @@ final class LibraryStore: ObservableObject {
                 displayNames = index.displayNames
                 collections = index.collections
                 toneCategories = index.toneCategories
+                hiddenLivesetIDs = index.hiddenLivesetIDs
+                hiddenToneIDs = index.hiddenToneIDs
+                failedImports = index.failedImports
             }
         } catch {
             canWrite = false
@@ -50,8 +56,13 @@ final class LibraryStore: ObservableObject {
         }
         var errors: [String] = []
         for url in urls {
-            do { try importFile(url) }
-            catch { errors.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+            do {
+                try importFile(url)
+                clearFailure(for: url)
+            } catch {
+                recordFailure(for: url, error: error)
+                errors.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
         }
         applyOrigins(from: originCatalog)
         errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
@@ -94,7 +105,9 @@ final class LibraryStore: ObservableObject {
                     } else {
                         duplicates += 1
                     }
+                    clearFailure(for: file)
                 } catch {
+                    recordFailure(for: file, error: error)
                     skipped.append("\(file.lastPathComponent): \(error.localizedDescription)")
                 }
             }
@@ -161,18 +174,96 @@ final class LibraryStore: ObservableObject {
     }
 
     func source(for tone: ToneReference) -> ImportedLiveset? {
-        livesets.first { $0.id == tone.livesetID && $0.toneNames.indices.contains(tone.index) }
+        livesets.first { $0.id == tone.livesetID && $0.toneNames.indices.contains(tone.index) &&
+            !isHidden($0, index: tone.index) }
+    }
+
+    func isHidden(_ item: ImportedLiveset, index: Int) -> Bool {
+        hiddenLivesetIDs.contains(item.id) || hiddenToneIDs.contains(item.toneID(at: index))
+    }
+
+    @discardableResult
+    func setLivesetHidden(_ id: String, hidden: Bool) -> Bool {
+        guard livesets.contains(where: { $0.id == id }) else { return false }
+        var updated = hiddenLivesetIDs
+        if hidden { updated.insert(id) } else { updated.remove(id) }
+        return saveVisibility(livesets: updated, tones: hiddenToneIDs)
+    }
+
+    @discardableResult
+    func setToneHidden(_ id: String, hidden: Bool) -> Bool {
+        guard livesets.contains(where: { item in item.toneNames.indices.contains { item.toneID(at: $0) == id } }) else { return false }
+        var updated = hiddenToneIDs
+        if hidden { updated.insert(id) } else { updated.remove(id) }
+        return saveVisibility(livesets: hiddenLivesetIDs, tones: updated)
+    }
+
+    private func saveVisibility(livesets: Set<String>, tones: Set<String>) -> Bool {
+        guard canWrite else { errorMessage = "The library could not be read. Changes were not saved."; return false }
+        do {
+            try saveIndex(livesets: self.livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          hiddenLivesets: livesets, hiddenTones: tones)
+            hiddenLivesetIDs = livesets
+            hiddenToneIDs = tones
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Could not update hidden items: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @discardableResult
+    func setFailedImportHidden(_ id: String, hidden: Bool) -> Bool {
+        guard let index = failedImports.firstIndex(where: { $0.id == id }) else { return false }
+        var updated = failedImports
+        updated[index].hidden = hidden
+        return saveFailures(updated)
+    }
+
+    func retryFailedImport(_ id: String) {
+        guard let failure = failedImports.first(where: { $0.id == id }) else { return }
+        importFiles([URL(fileURLWithPath: failure.id)])
+    }
+
+    private func recordFailure(for url: URL, error: Error) {
+        var updated = failedImports
+        let id = url.standardizedFileURL.path
+        let hidden = updated.first(where: { $0.id == id })?.hidden ?? false
+        updated.removeAll { $0.id == id }
+        updated.insert(FailedImport(id: id, filename: url.lastPathComponent,
+                                    message: error.localizedDescription, attemptedAt: Date(), hidden: hidden), at: 0)
+        _ = saveFailures(updated)
+    }
+
+    private func clearFailure(for url: URL) {
+        let id = url.standardizedFileURL.path
+        guard failedImports.contains(where: { $0.id == id }) else { return }
+        _ = saveFailures(failedImports.filter { $0.id != id })
+    }
+
+    private func saveFailures(_ failures: [FailedImport]) -> Bool {
+        guard canWrite else { errorMessage = "The library could not be read. File errors were not saved."; return false }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          importFailures: failures)
+            failedImports = failures
+            return true
+        } catch {
+            errorMessage = "Could not save file errors: \(error.localizedDescription)"
+            return false
+        }
     }
 
     func sortedLivesets() -> [ImportedLiveset] {
-        livesets.sorted {
+        livesets.filter { !hiddenLivesetIDs.contains($0.id) }.sorted {
             $0.originRank != $1.originRank ? $0.originRank < $1.originRank
                 : displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedAscending
         }
     }
 
     func sortedTones() -> [ToneReference] {
-        livesets.flatMap { item in item.toneNames.indices.map { (item, $0) } }.sorted { left, right in
+        livesets.flatMap { item in item.toneNames.indices.filter { !isHidden(item, index: $0) }.map { (item, $0) } }.sorted { left, right in
             if left.0.originRank != right.0.originRank { return left.0.originRank < right.0.originRank }
             let byName = left.0.toneNames[left.1].localizedCaseInsensitiveCompare(right.0.toneNames[right.1])
             if byName != .orderedSame { return byName == .orderedAscending }
@@ -225,7 +316,9 @@ final class LibraryStore: ObservableObject {
     func saveCollection(id: UUID, name: String, tones: [ToneReference]) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !tones.isEmpty, Set(tones).count == tones.count,
-              tones.allSatisfy({ source(for: $0) != nil }) else {
+              tones.allSatisfy({ tone in livesets.contains(where: {
+                  $0.id == tone.livesetID && $0.toneNames.indices.contains(tone.index)
+              }) }) else {
             errorMessage = "Enter a collection name and choose valid, distinct tones."
             return false
         }
@@ -290,10 +383,14 @@ final class LibraryStore: ObservableObject {
 
     private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String],
                            names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil,
-                           categories: [String: ToneCategory]? = nil) throws {
+                           categories: [String: ToneCategory]? = nil,
+                           hiddenLivesets: Set<String>? = nil, hiddenTones: Set<String>? = nil,
+                           importFailures: [FailedImport]? = nil) throws {
         try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
             displayNames: names ?? displayNames, collections: savedCollections ?? collections,
-            toneCategories: categories ?? toneCategories))
+            toneCategories: categories ?? toneCategories,
+            hiddenLivesetIDs: hiddenLivesets ?? hiddenLivesetIDs, hiddenToneIDs: hiddenTones ?? hiddenToneIDs,
+            failedImports: importFailures ?? failedImports))
             .write(to: indexURL, options: .atomic)
     }
 
