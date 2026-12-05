@@ -538,6 +538,7 @@ extension ToneCategory {
         switch self {
         case .metal: .red
         case .distortion: .orange
+        case .overdrive: .indigo
         case .fuzz: .purple
         case .clean: .teal
         case .ambient: .blue

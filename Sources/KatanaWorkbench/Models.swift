@@ -68,6 +68,7 @@ struct ToneCollection: Codable, Identifiable, Equatable {
 enum ToneCategory: String, Codable, CaseIterable, Identifiable {
     case metal = "Metal"
     case distortion = "Distortion"
+    case overdrive = "Overdrive"
     case fuzz = "Fuzz"
     case clean = "Clean"
     case ambient = "Reverb & Delay"
@@ -96,6 +97,7 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
             if has(["clean", "jazz", "funk"]) || words.contains(where: { $0.contains("clean") }) { return .clean }
             if has(["metal", "chug", "thrash", "downtun", "moderndowntun", "rectifier", "5150", "6505"]) ||
                 label.localizedCaseInsensitiveContains("heavy metal") { return .metal }
+            if has(["overdrive"]) || label.localizedCaseInsensitiveContains("over drive") { return .overdrive }
             if has(["distort", "highgain", "growl"]) || label.localizedCaseInsensitiveContains("high gain") { return .distortion }
             return nil
         }

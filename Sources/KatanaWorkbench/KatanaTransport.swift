@@ -35,7 +35,16 @@ protocol KatanaDeviceIO {
     func verify(_ blocks: [KatanaBlock]) throws
 }
 
-final class KatanaTransport: KatanaDeviceIO {
+/// Saved-channel access. Kept apart from `KatanaDeviceIO` so a saved-channel write can
+/// never pass the temporary-write guard, or lean on it.
+protocol KatanaSlotIO: AnyObject {
+    /// Throws unless the connected amp is a Katana-50 MkII.
+    func confirmSlotDevice() throws
+    func read(address: Int, count: Int) throws -> [UInt8]
+    func writeSlot(_ blocks: [KatanaBlock], to slot: AmpSlot) throws
+}
+
+final class KatanaTransport: KatanaDeviceIO, KatanaSlotIO {
     private var client = MIDIClientRef()
     private var output = MIDIPortRef()
     let source: MIDIEndpointRef
@@ -131,10 +140,16 @@ final class KatanaTransport: KatanaDeviceIO {
             return KatanaBlock(key:block.key,address:block.address,data:data)
         }
     }
-    func writeTemporary(_ blocks: [KatanaBlock]) throws {
-        guard blocks.allSatisfy({ block in
+    nonisolated static func insideTemporary(_ blocks: [KatanaBlock]) -> Bool {
+        blocks.allSatisfy { block in
             block.address >= KatanaProtocol.temporary && block.address+block.data.count < KatanaProtocol.temporary+0x10000 && block.data.allSatisfy({ $0 < 128 })
-        }) else { throw KatanaError.message("Refused a write outside temporary tone memory.") }
+        }
+    }
+    func writeTemporary(_ blocks: [KatanaBlock]) throws {
+        guard Self.insideTemporary(blocks) else { throw KatanaError.message("Refused a write outside temporary tone memory.") }
+        try transmit(blocks)
+    }
+    private func transmit(_ blocks: [KatanaBlock]) throws {
         for block in blocks {
             for start in stride(from:0,to:block.data.count,by:128) {
                 let data = Array(block.data[start..<min(start+128,block.data.count)])
@@ -142,6 +157,13 @@ final class KatanaTransport: KatanaDeviceIO {
                 Thread.sleep(forTimeInterval:0.08)
             }
         }
+    }
+    func confirmSlotDevice() throws { _ = try identify() }
+    /// Persistent write into one saved channel. Shares nothing with `writeTemporary` but the sender.
+    func writeSlot(_ blocks: [KatanaBlock], to slot: AmpSlot) throws {
+        guard identified else { throw KatanaError.message("Slot saving needs a Katana-50 MkII. Nothing was sent.") }
+        guard SlotStore.fits(blocks, in: slot) else { throw KatanaError.message("Refused a write outside the selected amp slot.") }
+        try transmit(blocks)
     }
     func verify(_ blocks: [KatanaBlock]) throws {
         let actual = try snapshot(blocks)

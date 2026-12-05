@@ -16,6 +16,9 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var restoreDate: Date?
     @Published private(set) var issue: ConnectionIssue?
     @Published private(set) var notice: String?
+    @Published private(set) var slotNames: [AmpSlot: String] = [:]
+    @Published private(set) var slotSave: SlotStore.Saved?
+    @Published private(set) var slotSaveProven: Bool
     @Published var errorMessage: String?
     @Published var keepVolume: Bool {
         didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
@@ -31,6 +34,7 @@ final class AmpConnection: ObservableObject {
     init(backupFolder: URL? = nil, preferences: UserDefaults = .standard) {
         self.preferences = preferences
         self.keepVolume = preferences.object(forKey: "keepChannelVolume") as? Bool ?? true
+        self.slotSaveProven = preferences.bool(forKey: "slotSaveProven")
         let queue = DispatchQueue(label: "KatanaWorkbench.amp.operations")
         self.queue = queue
         self.session = KatanaSession(queue: queue)
@@ -42,6 +46,19 @@ final class AmpConnection: ObservableObject {
     deinit { monitorTask?.cancel() }
 
     var canLoad: Bool { currentName != nil && !checking }
+
+    enum SlotGate: Equatable {
+        case ready, offline, busy
+        var line: String {
+            switch self {
+            case .ready: ""
+            case .offline: "Connect the amp to use saved channels"
+            case .busy: "Working with amp…"
+            }
+        }
+    }
+    nonisolated static func slotGate(connected: Bool, busy: Bool) -> SlotGate { busy ? .busy : connected ? .ready : .offline }
+    var slotGate: SlotGate { Self.slotGate(connected: currentName != nil, busy: checking) }
 
     var stateLine: String {
         if checking { return "Working with amp…" }
@@ -88,6 +105,8 @@ final class AmpConnection: ObservableObject {
         var effects: [String: Bool] = [:]
         var newConnection = false
         var notice: String? = nil
+        var slots: [AmpSlot: String]? = nil
+        var slotSave: SlotStore.Saved? = nil
     }
     nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
     nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
@@ -140,6 +159,12 @@ final class AmpConnection: ObservableObject {
                     detail = result.message
                 }
                 if let url = result.backup { setRestore(url) }
+                if let slots = result.slots { slotNames = slots }
+                if let save = result.slotSave {
+                    slotSave = save
+                    slotSaveProven = true
+                    preferences.set(true, forKey: "slotSaveProven")
+                }
                 if issue != nil { issue = nil }
                 if automatic {
                     if !sameTone || result.newConnection { notice = nil }
@@ -209,6 +234,40 @@ final class AmpConnection: ObservableObject {
                 message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire),
                 notice:keptVolume.map { "Loaded · volume kept at \($0)" } ?? "Loaded · preset volume applied")
         }
+    }
+
+    /// Reads the four saved names. Changes nothing on the amp.
+    func readSlots() {
+        perform(toneID: loadedToneID) { wire in
+            _ = try wire.confirmSlotDevice()
+            var names: [AmpSlot: String] = [:]
+            for slot in AmpSlot.allCases { names[slot] = try SlotStore.name(of: slot, wire: wire) }
+            return try Self.unchangedResult(wire, message: "Saved channel names read from the amp. Nothing was changed.", notice: nil, slots: names)
+        }
+    }
+
+    /// Overwrites one saved channel for good. Only the save sheet calls this, after the owner confirms.
+    /// The playing tone is not touched and no library tone is marked as heard on the amp.
+    func saveToSlot(_ blocks: [KatanaBlock], slot: AmpSlot) {
+        guard slotGate == .ready else { return }
+        let folder = backupFolder
+        let known = slotNames
+        perform(toneID: loadedToneID) { wire in
+            let saved = try SlotStore.save(blocks, to: slot, wire: wire, backupFolder: folder)
+            var names = known
+            names[slot] = SlotStore.name(in: blocks)
+            return try Self.unchangedResult(wire,
+                message: "Saved to \(slot.title) and read back from the amp. The playing tone is unchanged. The previous tone “\(saved.previousName)” is kept in a backup.",
+                notice: "Saved to \(slot.title) · read back", slots: names, slotSave: saved)
+        }
+    }
+
+    nonisolated private static func unchangedResult(_ wire: KatanaTransport, message: String, notice: String?,
+                                                    slots: [AmpSlot: String]? = nil, slotSave: SlotStore.Saved? = nil) throws -> Result {
+        let name = try wire.read(address: KatanaProtocol.temporary, count: 16)
+        let controls = try wire.read(address: KatanaProtocol.temporary + 16, count: 72)
+        return Result(name: String(decoding: name, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines), controls: controls,
+                      message: message, effects: try effectState(wire), notice: notice, slots: slots, slotSave: slotSave)
     }
 
     func restore() {
@@ -330,10 +389,12 @@ private final class KatanaSession: @unchecked Sendable {
 
 enum ConnectionIssue: Equatable {
     case unplugged, multipleAmps, wrongModel, noAnswer, midi, refused, other
-    case loadFailed(restored: Bool), controlFailed(restored: Bool)
+    case loadFailed(restored: Bool), controlFailed(restored: Bool), slotSaveFailed
 
     init(message: String) {
         let rules: [(String, Self)] = [
+            ("Slot save failed", .slotSaveFailed), ("Slot save could not be verified", .slotSaveFailed),
+            ("Slot saving needs a Katana", .refused),
             ("Transfer failed and automatic restore could not be verified", .loadFailed(restored: false)),
             ("Transfer failed", .loadFailed(restored: true)),
             ("Control change failed", .controlFailed(restored: false)),
@@ -365,6 +426,7 @@ enum ConnectionIssue: Equatable {
         case .loadFailed(false): "Load failed · restore not verified · open Connection for the backup"
         case .controlFailed(true): "Change failed · previous value restored"
         case .controlFailed(false): "Change failed · restore not verified · open Connection"
+        case .slotSaveFailed: "Slot save failed · open Slots & FS-6 for the backup"
         case .other: "Amp problem · open Connection for details"
         }
     }

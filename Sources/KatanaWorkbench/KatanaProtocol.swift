@@ -19,6 +19,9 @@ struct KatanaBackup: Codable {
 
 enum KatanaProtocol {
     static let temporary = 0x60 << 21
+    /// Saved channels start here. BOSS Tone Studio numbers PANEL as 0 and the channels 1…4,
+    /// each 0x01 00 00 apart, with the same block layout as temporary memory.
+    static let userPatch = 0x10 << 21
     static let specifications: [(String, Int, [Int])] = [
         ("PatchName",0x0000,[16]), ("Patch_0",0x0010,[72]), ("Eq(2)",0x0060,[24]),
         ("Fx(1)",0x0100,[225]), ("Fx(2)",0x0300,[225]),
