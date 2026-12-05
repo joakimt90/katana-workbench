@@ -149,6 +149,8 @@ struct SlotSaveSheet: View {
         return library.sortedTones().compactMap { reference in library.source(for: reference).map { Choice(item: $0, index: reference.index) } }
             .filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || library.displayName(for: $0.item).localizedCaseInsensitiveContains(term) || $0.item.filename.localizedCaseInsensitiveContains(term) }
     }
+    private var favoriteMatches: [Choice] { matches.filter { library.favoriteIDs.contains($0.id) } }
+    private var otherMatches: [Choice] { matches.filter { !library.favoriteIDs.contains($0.id) } }
 
     var body: some View {
         let placed = raw.map { SlotStore.placing($0, in: slot) }
@@ -196,27 +198,59 @@ struct SlotSaveSheet: View {
             TextField("Find a tone by name or liveset", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Find a tone to save")
-            List(matches) { choice in
-                Button {
-                    tone = choice.reference
-                    problem = nil
-                    do { raw = try blocks(choice.reference) }
-                    catch { raw = nil; problem = error.localizedDescription }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(choice.name).fontWeight(.medium).lineLimit(1)
-                        if let origin = choice.item.origin { OriginBadge(origin: origin) }
-                        Spacer()
-                        Text(library.displayName(for: choice.item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if !favoriteMatches.isEmpty {
+                        Text("Favorites").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(favoriteMatches) { choice in choiceButton(choice, compact: true) }
+                        }
                     }
-                    .contentShape(Rectangle())
+                    if !otherMatches.isEmpty {
+                        Text(favoriteMatches.isEmpty ? "Tones" : "All other tones")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(otherMatches) { choice in choiceButton(choice, compact: false) }
+                    }
+                    if matches.isEmpty {
+                        Text("No matching tones").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Choose \(choice.name) from \(library.displayName(for: choice.item))")
+                .padding(.vertical, 4)
             }
-            .frame(height: 220)
+            .frame(height: 250)
             Text("Browsing and choosing send nothing to the amp. Only the final “Overwrite” writes.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func choiceButton(_ choice: Choice, compact: Bool) -> some View {
+        Button {
+            tone = choice.reference
+            problem = nil
+            do { raw = try blocks(choice.reference) }
+            catch { raw = nil; problem = error.localizedDescription }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.name).fontWeight(.medium).lineLimit(1)
+                    if compact {
+                        Text(library.displayName(for: choice.item)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                if let origin = choice.item.origin { OriginBadge(origin: origin) }
+                Spacer(minLength: 0)
+                if !compact {
+                    Text(library.displayName(for: choice.item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, compact ? 7 : 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Choose \(choice.name) from \(library.displayName(for: choice.item))")
     }
 
     private var chosen: some View {
