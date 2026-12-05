@@ -89,6 +89,7 @@ struct LivesetLibraryView: View {
                     Button("Import downloads") { library.importDownloads() }
                     Button("Choose .tsl files…") { library.showImportPanel() }
                 }
+                .fixedSize()
                 Button("New collection…") { editor = Editor() }
                     .disabled(allTones.isEmpty)
             }
@@ -108,8 +109,24 @@ struct LivesetLibraryView: View {
                     ContentUnavailableView("No matching tones", systemImage: "magnifyingglass")
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(matches) { tone in toneRow(tone, directLoad: true) }
+                        LazyVStack(alignment: .leading, spacing: 5, pinnedViews: [.sectionHeaders]) {
+                            let grouped = Dictionary(grouping: matches) { library.category(for: $0.item, index: $0.index) }
+                            ForEach(ToneCategory.allCases) { category in
+                                if let tones = grouped[category], !tones.isEmpty {
+                                    Section {
+                                        ForEach(tones) { tone in toneRow(tone, directLoad: true) }
+                                    } header: {
+                                        HStack {
+                                            Text(category.rawValue).font(.headline)
+                                            Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
+                                            Spacer()
+                                        }
+                                        .padding(.vertical, 6)
+                                        .background(.regularMaterial)
+                                        .accessibilityAddTraits(.isHeader)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -285,6 +302,23 @@ struct LivesetLibraryView: View {
                 Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.accentColor)
             }
             if directLoad {
+                Menu {
+                    let current = library.category(for: tone.item, index: tone.index)
+                    ForEach(ToneCategory.allCases) { category in
+                        Button {
+                            library.setCategories([tone.reference: category])
+                        } label: {
+                            if current == category { Label(category.rawValue, systemImage: "checkmark") }
+                            else { Text(category.rawValue) }
+                        }
+                    }
+                } label: {
+                    Label("Change category", systemImage: "tag")
+                        .labelStyle(.iconOnly)
+                }
+                .fixedSize()
+                .accessibilityLabel("Change category for \(tone.name)")
+                .help("Change category")
                 Button("Load on amp") { loadTone(tone.item, tone.index) }
                     .disabled(connection.checking)
                     .accessibilityLabel("Load \(tone.name) on amp")
@@ -316,7 +350,8 @@ struct LivesetLibraryView: View {
     }
 
     private func matchesTone(_ tone: Tone) -> Bool {
-        term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item)]
+        term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item),
+                         library.category(for: tone.item, index: tone.index).rawValue]
             .contains { $0.localizedCaseInsensitiveContains(term) }
     }
 

@@ -43,6 +43,13 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(restored, items)
     }
 
+    func testCategorySuggestionsDoNotClassifyMixedLivesetsByFilename() {
+        let mixed = ImportedLiveset(id: "mixed", filename: "Metal and Fuzz.tsl", device: "KATANA MkII",
+                                    toneNames: ["CLEAN", "Oct Fuzz", "Mystery", "Shimmer Delay"], importedAt: Date())
+        XCTAssertEqual(mixed.toneNames.indices.map { ToneCategory.suggested(for: mixed, index: $0) },
+                       [.clean, .octave, .uncategorized, .ambient])
+    }
+
     @MainActor
     func testLibraryOrganizationPersistsWithoutChangingToneIdentityOrOriginals() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -64,6 +71,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(store.saveCollection(id: id, name: "Invalid", tones: [invalid]))
         XCTAssertFalse(store.saveCollection(id: id, name: "Duplicate", tones: [first, first]))
         XCTAssertTrue(store.saveCollection(id: id, name: "Practice", tones: [second, first]))
+        XCTAssertTrue(store.setCategories([first: .clean, second: .ambient]))
+        XCTAssertTrue(store.setCategories([second: .fuzz], onlyUnset: true))
         store.toggleFavorite(item.toneID(at: 1))
         store.importFiles([source])
 
@@ -74,6 +83,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(reopened.displayName(for: restored), "Short title")
         XCTAssertEqual(reopened.collections, [ToneCollection(id: id, name: "Practice", tones: [second, first])])
         XCTAssertEqual(reopened.source(for: second)?.toneNames[1], "B")
+        XCTAssertEqual(reopened.category(for: restored, index: 1), .ambient)
         XCTAssertTrue(reopened.favoriteIDs.contains(restored.toneID(at: 1)))
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened.originalURL(for: restored))), bytes)
         XCTAssertTrue(reopened.removeCollection(id: id))

@@ -11,6 +11,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var sampleFiles: [String: String] = [:]
     @Published private(set) var displayNames: [String: String] = [:]
     @Published private(set) var collections: [ToneCollection] = []
+    @Published private(set) var toneCategories: [String: ToneCategory] = [:]
     @Published var errorMessage: String?
     @Published var folderImportReport: String?
 
@@ -29,6 +30,7 @@ final class LibraryStore: ObservableObject {
                 sampleFiles = index.sampleFiles
                 displayNames = index.displayNames
                 collections = index.collections
+                toneCategories = index.toneCategories
             }
         } catch {
             canWrite = false
@@ -203,10 +205,39 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func category(for item: ImportedLiveset, index: Int) -> ToneCategory {
+        toneCategories[item.toneID(at: index)] ?? ToneCategory.suggested(for: item, index: index)
+    }
+
+    @discardableResult
+    func setCategories(_ changes: [ToneReference: ToneCategory], onlyUnset: Bool = false) -> Bool {
+        guard canWrite else {
+            errorMessage = "The library could not be read. Categories were not saved."
+            return false
+        }
+        var updated = toneCategories
+        for (reference, category) in changes {
+            guard let item = source(for: reference) else { continue }
+            let id = item.toneID(at: reference.index)
+            if !onlyUnset || updated[id] == nil { updated[id] = category }
+        }
+        guard updated != toneCategories else { return true }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, categories: updated)
+            toneCategories = updated
+            return true
+        } catch {
+            errorMessage = "Could not save tone categories: \(error.localizedDescription)"
+            return false
+        }
+    }
+
     private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String],
-                           names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil) throws {
+                           names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil,
+                           categories: [String: ToneCategory]? = nil) throws {
         try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
-            displayNames: names ?? displayNames, collections: savedCollections ?? collections))
+            displayNames: names ?? displayNames, collections: savedCollections ?? collections,
+            toneCategories: categories ?? toneCategories))
             .write(to: indexURL, options: .atomic)
     }
 
