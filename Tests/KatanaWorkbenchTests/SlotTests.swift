@@ -92,7 +92,7 @@ final class SlotTests: XCTestCase {
         XCTAssertEqual(record.slot, .a1)
         XCTAssertEqual(record.blocks, old)
         XCTAssertEqual(record.createdAt, Date(timeIntervalSince1970: 1_700_000_000))
-        XCTAssertEqual(SlotStore.latestBackup(for: .a1, in: folder)?.blocks, old)
+        XCTAssertEqual(SlotStore.latestBackup(for: .a1, in: folder)?.record.blocks, old)
         XCTAssertEqual(try SlotStore.read(old, wire: wire), new, "the slot now holds the new tone, byte for byte")
     }
 
@@ -105,7 +105,7 @@ final class SlotTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("slot-3-"), "the message names the backup")
         }
         XCTAssertEqual(wire.writeCount, 1, "a persistent write is never repeated on its own")
-        XCTAssertEqual(SlotStore.latestBackup(for: .b1, in: folder)?.name, "Old Lead")
+        XCTAssertEqual(SlotStore.latestBackup(for: .b1, in: folder)?.record.name, "Old Lead")
     }
 
     func testUnreadableReadbackIsReportedAsUnverified() throws {
@@ -116,7 +116,7 @@ final class SlotTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.hasPrefix("Slot save could not be verified"))
         }
         XCTAssertEqual(wire.writeCount, 1)
-        XCTAssertEqual(SlotStore.latestBackup(for: .b1, in: folder)?.name, "Old Lead")
+        XCTAssertEqual(SlotStore.latestBackup(for: .b1, in: folder)?.record.name, "Old Lead")
     }
 
     func testWriteFailureIsReportedOnceWithTheBackupPath() throws {

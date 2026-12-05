@@ -1,0 +1,290 @@
+import SwiftUI
+
+/// What the save sheet should put into a saved channel: a library tone, or a backup going back.
+struct SlotSaveRequest: Identifiable {
+    let id = UUID()
+    var slot: AmpSlot?
+    var tone: ToneReference?
+    var backup: URL?
+
+    init(slot: AmpSlot? = nil, tone: ToneReference? = nil, backup: URL? = nil) {
+        self.slot = slot
+        self.tone = tone
+        self.backup = backup
+    }
+}
+
+struct AmpSlotsView: View {
+    @ObservedObject var library: LibraryStore
+    @ObservedObject var connection: AmpConnection
+    let save: (SlotSaveRequest) -> Void
+    @State private var backups: [AmpSlot: (url: URL, record: KatanaSlotBackup)] = [:]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Slots & FS-6").font(.largeTitle.bold())
+                    Spacer()
+                    Button(connection.checking ? "Working…" : "Read slots") { connection.readSlots() }
+                        .disabled(connection.checking)
+                        .help("Read the four saved names from the amp. Changes nothing.")
+                }
+                Text("The Katana-50 MkII keeps four saved channels. “Load on amp” only uses temporary memory. Saving here overwrites a channel for good: every save asks first and keeps a backup of what was there.")
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                    ForEach(AmpSlot.displayOrder) { slot in slotCard(slot) }
+                }
+                fs6
+            }
+        }
+        .onAppear(perform: refreshBackups)
+        .onChange(of: connection.slotSave) { _, _ in refreshBackups() }
+    }
+
+    private func refreshBackups() {
+        let folder = connection.slotBackupFolder
+        var found: [AmpSlot: (url: URL, record: KatanaSlotBackup)] = [:]
+        for slot in AmpSlot.allCases { found[slot] = SlotStore.latestBackup(for: slot, in: folder) }
+        backups = found
+    }
+
+    private func slotCard(_ slot: AmpSlot) -> some View {
+        let name = connection.slotNames[slot]
+        let gate = connection.slotGate
+        let backup = backups[slot]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(slot.title).font(.headline)
+                Spacer()
+                Text(slot.panel).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(name ?? "Not read yet")
+                .font(.title3.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(name == nil ? .secondary : .primary)
+                .help(name ?? "Use Read slots to see what this channel holds.")
+                .accessibilityLabel("\(slot.title): \(name ?? "not read yet")")
+            Text(name == nil ? "Use Read slots." : name == SlotStore.factoryName ? "Keeps the factory name." : "Read from the amp.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Save a tone here…") { save(SlotSaveRequest(slot: slot)) }
+                .disabled(gate != .ready)
+                .help(gate.line.isEmpty ? "Choose a tone for \(slot.title)" : gate.line)
+                .accessibilityLabel("Save a tone to \(slot.title)")
+            if let backup {
+                Divider()
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Backup: \(backup.record.name)").font(.caption).lineLimit(1)
+                        Text(AmpConnection.backupStamp(backup.record.createdAt)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Put back…") { save(SlotSaveRequest(slot: slot, backup: backup.url)) }
+                        .controlSize(.small)
+                        .disabled(gate != .ready)
+                        .help("Write this backup over \(slot.title), after a confirmation")
+                        .accessibilityLabel("Put back \(backup.record.name) to \(slot.title)")
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var fs6: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("FS-6 footswitch").font(.headline)
+            Text("Use a stereo TRS cable from A+B to the amp. Switch A selects Bank A/B; switch B selects CH1/CH2. Your mono cable in A carries only one switch. These functions are fixed on Katana-50 MkII.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct SlotSaveSheet: View {
+    private struct Choice: Identifiable {
+        let item: ImportedLiveset
+        let index: Int
+        var id: String { item.toneID(at: index) }
+        var name: String { item.toneNames[index] }
+        var reference: ToneReference { ToneReference(livesetID: item.id, index: index) }
+    }
+
+    @ObservedObject var library: LibraryStore
+    @ObservedObject var connection: AmpConnection
+    /// Reads the original liveset and returns the tone's blocks in temporary-memory coordinates.
+    let blocks: (ToneReference) throws -> [KatanaBlock]
+    let save: ([KatanaBlock], AmpSlot) -> Bool
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var slot: AmpSlot
+    @State private var tone: ToneReference?
+    @State private var raw: [KatanaBlock]?
+    @State private var backup: KatanaSlotBackup?
+    @State private var query = ""
+    @State private var flow = SlotSaveFlow()
+    @State private var problem: String?
+
+    init(library: LibraryStore, connection: AmpConnection, request: SlotSaveRequest,
+         blocks: @escaping (ToneReference) throws -> [KatanaBlock], save: @escaping ([KatanaBlock], AmpSlot) -> Bool) {
+        self.library = library
+        self.connection = connection
+        self.blocks = blocks
+        self.save = save
+        _slot = State(initialValue: request.slot ?? .a1)
+        _tone = State(initialValue: request.tone)
+        _raw = State(initialValue: request.tone.flatMap { reference in try? blocks(reference) })
+        _backup = State(initialValue: request.backup.flatMap { url in
+            (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(KatanaSlotBackup.self, from: $0) }
+        })
+    }
+
+    private var toneName: String? { tone.flatMap { library.source(for: $0)?.toneNames[$0.index] } }
+    private var canOverwrite: Bool {
+        raw != nil && connection.slotNames[slot] != nil && connection.slotGate == .ready && flow.step == .choosing && problem == nil
+    }
+    private var matches: [Choice] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Array(library.sortedTones().compactMap { reference in library.source(for: reference).map { Choice(item: $0, index: reference.index) } }
+            .filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || library.displayName(for: $0.item).localizedCaseInsensitiveContains(term) || $0.item.filename.localizedCaseInsensitiveContains(term) }
+            .prefix(80))
+    }
+
+    var body: some View {
+        let placed = raw.map { SlotStore.placing($0, in: slot) }
+        let existing = connection.slotNames[slot]
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Save to amp slot").font(.title2.bold())
+            if backup == nil && raw == nil {
+                tonePicker
+            } else {
+                chosen
+            }
+            destination
+            if let placed { summary(placed, existing: existing) }
+            HStack {
+                if let problem { Text(problem).font(.caption).foregroundStyle(.red).lineLimit(2) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(flow.step == .saving ? "Saving…" : "Overwrite \(slot.title)…", role: .destructive) { flow.askToConfirm() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canOverwrite)
+            }
+        }
+        .padding(24)
+        .frame(width: 640)
+        .onAppear { if connection.slotNames.isEmpty && !connection.checking { connection.readSlots() } }
+        .onChange(of: connection.checking) { _, busy in
+            if !busy && flow.step == .saving { dismiss() }
+        }
+        .interactiveDismissDisabled(flow.step == .saving)
+        .confirmationDialog("Overwrite \(slot.title)?", isPresented: Binding(
+            get: { flow.step == .confirming }, set: { if !$0 { flow.cancel() } }
+        ), titleVisibility: .visible) {
+            Button("Overwrite \(slot.title)", role: .destructive) {
+                if let placed, flow.confirm(), !save(placed, slot) { flow.cancel() }
+            }
+            Button("Cancel", role: .cancel) { flow.cancel() }
+        } message: {
+            Text("“\(existing ?? "the tone")” on \(slot.title) is replaced with “\(backup?.name ?? toneName ?? "")” for good. The old tone is backed up first.")
+        }
+    }
+
+    private var tonePicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Find a tone by name or liveset", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Find a tone to save")
+            List(matches) { choice in
+                Button {
+                    tone = choice.reference
+                    problem = nil
+                    do { raw = try blocks(choice.reference) }
+                    catch { raw = nil; problem = error.localizedDescription }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(choice.name).fontWeight(.medium).lineLimit(1)
+                        if let origin = choice.item.origin { OriginBadge(origin: origin) }
+                        Spacer()
+                        Text(library.displayName(for: choice.item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose \(choice.name) from \(library.displayName(for: choice.item))")
+            }
+            .frame(height: 220)
+            Text("Browsing and choosing send nothing to the amp. Only the final “Overwrite” writes.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var chosen: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let item = tone.flatMap({ library.source(for: $0) }), let tone {
+                HStack(spacing: 6) {
+                    Text(item.toneNames[tone.index]).font(.headline)
+                    if let origin = item.origin { OriginBadge(origin: origin, note: item.originNote(at: tone.index)) }
+                }
+                Text("From \(library.displayName(for: item))").font(.caption).foregroundStyle(.secondary)
+                if case .draft = item.origin {
+                    Text("Draft: converted from another Katana model. It has not been heard on this amp.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button("Choose another tone") { self.tone = nil; raw = nil; problem = nil }
+                    .controlSize(.small)
+            }
+            if let backup {
+                Text("Backup “\(backup.name)” from \(AmpConnection.backupStamp(backup.createdAt))").font(.headline)
+                Text("This writes the backup back into the channel it came from.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var destination: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Destination").font(.headline)
+            Picker("Destination", selection: $slot) {
+                ForEach(AmpSlot.displayOrder) { slot in
+                    Text("\(slot.title) · \(connection.slotNames[slot] ?? "not read")").tag(slot)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 330)
+            .disabled(backup != nil)
+            Text(slot.panel).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func summary(_ placed: [KatanaBlock], existing: String?) -> some View {
+        let volume = placed.first { $0.key == "UserPatch%Patch_0" }?.data[KatanaProtocol.channelVolumeOffset]
+        return VStack(alignment: .leading, spacing: 6) {
+            if existing == nil {
+                HStack(spacing: 8) {
+                    Button("Read slots") { connection.readSlots() }.disabled(connection.checking)
+                    Text("Read the amp to see what \(slot.title) holds before overwriting it.").font(.caption)
+                }
+            }
+            row("On the amp now", existing ?? "Not read yet")
+            row("Replace with", backup?.name ?? toneName ?? "No tone chosen")
+            row("Channel volume", "Stores the preset's own value" + (volume.map { " (\($0))" } ?? "") + ".")
+            Text("Keep volume applies only to “Load on amp”, not here. Loudness differs from tone to tone; this save does not match it.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !connection.slotSaveProven {
+                Label("Not yet tried on your amp", systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.semibold))
+                Text("Slot saving with Workbench has not run on this amp before. The channel is backed up, then written, then read back.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            Text(value).fontWeight(.medium)
+        }
+    }
+}

@@ -13,6 +13,7 @@ struct SoundShelfView: View {
 
     @ObservedObject var connection: AmpConnection
     let loadTone: (ImportedLiveset, Int) -> Void
+    let saveToSlot: (ImportedLiveset, Int) -> Void
 
     private struct FavoriteTone: Identifiable {
         let item: ImportedLiveset
@@ -182,6 +183,16 @@ struct SoundShelfView: View {
                 .disabled(!connection.canLoad)
                 .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(item.toneNames[index]) on the amp")
                 .accessibilityLabel("Load \(item.toneNames[index]) on amp")
+            Menu {
+                Button("Save to amp slot…") { saveToSlot(item, index) }
+                    .disabled(connection.slotGate != .ready)
+            } label: {
+                Label("More actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Save to a saved amp channel")
+            .accessibilityLabel("More actions for \(item.toneNames[index])")
             ToneFavoriteButton(library: library, item: item, index: index)
         }
         .padding(10)
@@ -234,7 +245,7 @@ struct SoundShelfView: View {
                         .foregroundStyle(library.favoriteIDs.contains(pick.id) ? .red : .secondary)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(library.favoriteIDs.contains(pick.id) ? "Remove from favorites" : "Add to favorites")
+                .accessibilityLabel(library.favoriteIDs.contains(pick.id) ? "Remove \(pick.title) from favorites" : "Add \(pick.title) to favorites")
             }
             Text(pick.note).font(.callout).lineLimit(2)
             HStack(spacing: 12) {

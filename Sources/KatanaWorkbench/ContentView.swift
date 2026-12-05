@@ -12,28 +12,21 @@ struct ContentView: View {
         let tone: String?
     }
     @State private var handoff: PreparedLiveset?
+    @State private var slotRequest: SlotSaveRequest?
     @State private var libraryRoute: LivesetLibraryView.Route?
     @ObservedObject var connection: AmpConnection
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Sound library") {
-                    Label("Livesets", systemImage: "books.vertical")
-                        .tag("shelf:livesets")
-                    Label("Discover", systemImage: "sparkle.magnifyingglass")
-                        .tag("shelf:discover")
-                    Label("Favorites", systemImage: "heart")
-                        .tag("shelf:favorites")
-                }
-                Section("Amp") {
-                    Label("Connection", systemImage: "cable.connector")
-                        .tag("amp:connect")
-                    Label("Amp controls", systemImage: "slider.horizontal.3")
-                        .tag("amp:controls")
-                    Label("Slots & FS-6", systemImage: "switch.2")
-                        .tag("amp:setup")
-                }
+                sidebarHeading("Sound library")
+                sidebarLink("Livesets", systemImage: "books.vertical", tint: .indigo, tag: "shelf:livesets")
+                sidebarLink("Discover", systemImage: "sparkle.magnifyingglass", tint: .teal, tag: "shelf:discover")
+                sidebarLink("Favorites", systemImage: "heart", tint: .pink, tag: "shelf:favorites")
+                sidebarHeading("Amp")
+                sidebarLink("Connection", systemImage: "cable.connector", tint: .green, tag: "amp:connect")
+                sidebarLink("Amp controls", systemImage: "slider.horizontal.3", tint: .orange, tag: "amp:controls")
+                sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .purple, tag: "amp:setup")
             }
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
@@ -60,23 +53,28 @@ struct ContentView: View {
                 } else if selection == "amp:controls" {
                     ScrollView { AmpControlsView(connection: connection) }
                 } else if selection == "amp:setup" {
-                    ampSetup
+                    AmpSlotsView(library: library, connection: connection, save: { slotRequest = $0 })
                 } else if selection == "shelf:discover" || selection == "shelf:favorites" {
                     shelfView(selection == "shelf:discover" ? "discover" : "favorites")
                 } else {
                     LivesetLibraryView(library: library, connection: connection, route: $libraryRoute,
-                        loadTone: loadTone, prepareHandoff: prepareHandoff)
+                        loadTone: loadTone, prepareHandoff: prepareHandoff, saveToSlot: saveToSlot)
                 }
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .toolbar(removing: .sidebarToggle)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
         .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
+        }
+        .sheet(item: $slotRequest) { request in
+            SlotSaveSheet(library: library, connection: connection, request: request, blocks: slotBlocks,
+                          save: { connection.saveToSlot($0, slot: $1) })
         }
         .onChange(of: selection) { _, _ in
             searchText = ""
@@ -111,7 +109,33 @@ struct ContentView: View {
     private func shelfView(_ shelf: String) -> some View {
         SoundShelfView(library: library, shelf: shelf, searchText: $searchText,
             showLiveset: { item in libraryRoute = .liveset(item.id); selection = "shelf:livesets" },
-            useInToneStudio: { prepareHandoff($0) }, connection: connection, loadTone: loadTone)
+            useInToneStudio: { prepareHandoff($0) }, connection: connection, loadTone: loadTone, saveToSlot: saveToSlot)
+    }
+
+    private func sidebarHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .listRowSeparator(.hidden)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func sidebarLink(_ title: String, systemImage: String, tint: Color, tag: String) -> some View {
+        Label { Text(title) } icon: { Image(systemName: systemImage).foregroundStyle(tint) }
+            .tag(tag)
+            .accessibilityLabel(title)
+    }
+
+    /// Opens the save sheet for a library tone. Choosing here sends nothing to the amp.
+    private func saveToSlot(_ item: ImportedLiveset, index: Int) {
+        slotRequest = SlotSaveRequest(tone: ToneReference(livesetID: item.id, index: index))
+    }
+
+    /// The blocks a slot save stores: the original tone, with the same Katana-50 adjustment Load uses.
+    private func slotBlocks(_ reference: ToneReference) throws -> [KatanaBlock] {
+        guard let item = library.livesets.first(where: { $0.id == reference.livesetID }),
+              let url = library.originalURL(for: item) else { throw KatanaError.message("The original liveset is missing. Reimport the download.") }
+        return KatanaProtocol.adaptedFor50(try KatanaProtocol.blocks(from: try Data(contentsOf: url), tone: reference.index))
     }
 
     private func loadTone(_ item: ImportedLiveset, index: Int) {
@@ -167,34 +191,6 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(width: 590)
-    }
-
-    private var slotGuide: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("On the amp: 4 saved slots").font(.headline)
-            HStack(spacing: 8) {
-                ForEach(["A · CH1", "A · CH2", "B · CH1", "B · CH2"], id: \.self) { slot in
-                    Text(slot)
-                        .frame(maxWidth: .infinity)
-                        .padding(9)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            Text("FS-6: use a stereo TRS cable from A+B to the amp. Switch A selects Bank A/B; switch B selects CH1/CH2. Your mono cable in A carries only one switch. These functions are fixed on Katana-50 MkII.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    private var ampSetup: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Slots & FS-6").font(.largeTitle.bold())
-            Text("Your local sound library can hold many livesets. The Katana-50 MkII holds four saved tones at once. Workbench loads into temporary memory; writing these saved slots is not implemented yet.")
-                .foregroundStyle(.secondary)
-            slotGuide
-            Button("Connection") { selection = "amp:connect" }
-            Text("Use Connection to read the amp and load a metal tone directly. Tone Studio remains optional for functions Workbench does not yet provide.")
-                .font(.callout).foregroundStyle(.secondary)
-        }
     }
 }
 

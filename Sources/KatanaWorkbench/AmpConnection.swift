@@ -248,8 +248,10 @@ final class AmpConnection: ObservableObject {
 
     /// Overwrites one saved channel for good. Only the save sheet calls this, after the owner confirms.
     /// The playing tone is not touched and no library tone is marked as heard on the amp.
-    func saveToSlot(_ blocks: [KatanaBlock], slot: AmpSlot) {
-        guard slotGate == .ready else { return }
+    /// Returns false, sending nothing, when the amp is offline or busy.
+    @discardableResult
+    func saveToSlot(_ blocks: [KatanaBlock], slot: AmpSlot) -> Bool {
+        guard slotGate == .ready else { return false }
         let folder = backupFolder
         let known = slotNames
         perform(toneID: loadedToneID) { wire in
@@ -260,7 +262,10 @@ final class AmpConnection: ObservableObject {
                 message: "Saved to \(slot.title) and read back from the amp. The playing tone is unchanged. The previous tone “\(saved.previousName)” is kept in a backup.",
                 notice: "Saved to \(slot.title) · read back", slots: names, slotSave: saved)
         }
+        return true
     }
+
+    var slotBackupFolder: URL { backupFolder }
 
     nonisolated private static func unchangedResult(_ wire: KatanaTransport, message: String, notice: String?,
                                                     slots: [AmpSlot: String]? = nil, slotSave: SlotStore.Saved? = nil) throws -> Result {

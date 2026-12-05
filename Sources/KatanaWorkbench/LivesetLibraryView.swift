@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct LivesetLibraryView: View {
     enum Route: Equatable {
@@ -37,19 +38,26 @@ struct LivesetLibraryView: View {
     @Binding var route: Route?
     let loadTone: (ImportedLiveset, Int) -> Void
     let prepareHandoff: (ImportedLiveset, String?) -> Void
+    let saveToSlot: (ImportedLiveset, Int) -> Void
 
-    @State private var mode: LibraryMode = .livesets
+    @State private var mode: LibraryMode = .tones
     @State private var query = ""
     @State private var categoryFilter: ToneCategory?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
     @State private var singlesExpanded = false
-    @State private var selectedTone: ToneReference?
     @State private var editor: Editor?
+    @State private var collectionToRemove: ToneCollection?
+    @State private var cursor: String?
+    @FocusState private var searchFocused: Bool
 
     private var allTones: [Tone] {
         library.sortedTones().compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } }
     }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var groupedTones: [ToneCategory: [Tone]] {
+        Dictionary(grouping: allTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) }
+    }
+    private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.allCases }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -57,6 +65,9 @@ struct LivesetLibraryView: View {
                 .opacity(route == nil ? 1 : 0)
                 .allowsHitTesting(route == nil)
                 .accessibilityHidden(route != nil)
+            if route == nil {
+                Button("Find") { searchFocused = true }.keyboardShortcut("f").hidden()
+            }
             switch route {
             case .liveset(let id):
                 if let item = library.livesets.first(where: { $0.id == id }) {
@@ -74,7 +85,8 @@ struct LivesetLibraryView: View {
                 EmptyView()
             }
         }
-        .onChange(of: route) { _, _ in selectedTone = nil }
+        .onChange(of: route) { _, _ in cursor = nil }
+        .background(ToneKeyMonitor(action: handleKey))
         .sheet(item: $editor) { editor in
             EditLibraryEntry(
                 draft: editor, allTones: allTones, sourceName: library.displayName(for:),
@@ -110,7 +122,9 @@ struct LivesetLibraryView: View {
                 .frame(width: 180)
                 TextField("Search livesets and tones", text: $query)
                     .textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
                     .accessibilityLabel("Search livesets and tones")
+                Text("↑↓ move · Return loads · Space favorites").font(.caption).foregroundStyle(.secondary)
             }
             if mode == .tones {
                 allTonesView
@@ -121,10 +135,8 @@ struct LivesetLibraryView: View {
     }
 
     private var allTonesView: some View {
-        let grouped = Dictionary(grouping: allTones.filter(matchesTone)) {
-            library.category(for: $0.item, index: $0.index)
-        }
-        let categories = categoryFilter.map { [$0] } ?? ToneCategory.allCases
+        let grouped = groupedTones
+        let categories = shownCategories
         let count = categories.reduce(0) { $0 + (grouped[$1]?.count ?? 0) }
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -152,34 +164,37 @@ struct LivesetLibraryView: View {
                 ContentUnavailableView("No matching tones", systemImage: "magnifyingglass",
                                        description: Text("Try a different category or search term."))
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
-                        ForEach(categories) { category in
-                            if let tones = grouped[category], !tones.isEmpty {
-                                Section {
-                                    if layout == .grid {
-                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
-                                            ForEach(tones) { tone in toneTile(tone, category: category) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
+                            ForEach(categories) { category in
+                                if let tones = grouped[category], !tones.isEmpty {
+                                    Section {
+                                        if layout == .grid {
+                                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
+                                                ForEach(tones) { tone in toneTile(tone, category: category) }
+                                            }
+                                            .padding(.bottom, 8)
+                                        } else {
+                                            ForEach(tones) { tone in toneRow(tone).id(tone.id) }
                                         }
-                                        .padding(.bottom, 8)
-                                    } else {
-                                        ForEach(tones) { tone in toneRow(tone, directLoad: true) }
+                                    } header: {
+                                        HStack(spacing: 8) {
+                                            Capsule().fill(category.tint).frame(width: 3, height: 13)
+                                                .accessibilityHidden(true)
+                                            Text(category.title).font(.headline)
+                                            Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
+                                            Spacer()
+                                        }
+                                        .padding(.vertical, 6)
+                                        .background(.regularMaterial)
+                                        .accessibilityAddTraits(.isHeader)
                                     }
-                                } header: {
-                                    HStack(spacing: 8) {
-                                        Capsule().fill(category.tint).frame(width: 3, height: 13)
-                                            .accessibilityHidden(true)
-                                        Text(category.title).font(.headline)
-                                        Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
-                                        Spacer()
-                                    }
-                                    .padding(.vertical, 6)
-                                    .background(.regularMaterial)
-                                    .accessibilityAddTraits(.isHeader)
                                 }
                             }
                         }
                     }
+                    .onChange(of: cursor) { _, id in if let id { proxy.scrollTo(id) } }
                 }
                 .id(categoryFilter)
             }
@@ -285,7 +300,6 @@ struct LivesetLibraryView: View {
 
     private func detail(title: String, tones: [Tone], item: ImportedLiveset? = nil,
                         collection: ToneCollection? = nil) -> some View {
-        let chosen = tones.first { $0.reference == selectedTone }
         return VStack(alignment: .leading, spacing: 12) {
             backButton
             HStack {
@@ -295,7 +309,7 @@ struct LivesetLibraryView: View {
                     Button("Rename…") { editor = Editor(item: item, name: library.displayName(for: item)) }
                     Menu("Original file") {
                         Button("Export original .tsl…") { library.showExportPanel(for: item) }
-                        Button("Prepare for Tone Studio…") { prepareHandoff(item, chosen?.name) }
+                        Button("Prepare for Tone Studio…") { prepareHandoff(item, nil) }
                     }
                     .fixedSize()
                 }
@@ -304,9 +318,7 @@ struct LivesetLibraryView: View {
                         editor = Editor(collectionID: collection.id, name: collection.name, tones: collection.tones)
                     }
                     Menu {
-                        Button("Remove collection", role: .destructive) {
-                            if library.removeCollection(id: collection.id) { route = nil }
-                        }
+                        Button("Remove collection…", role: .destructive) { collectionToRemove = collection }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -315,19 +327,14 @@ struct LivesetLibraryView: View {
                 }
             }
             Text("\(toneCount(tones.count)) · \(item?.device ?? "Collection")" + (item?.origin.map { " · " + $0.badge } ?? "")).foregroundStyle(.secondary)
-            HStack {
-                Text("Tones").font(.headline)
-                Spacer()
-                Button(connection.checking ? "Working…" : "Load selected on amp") {
-                    if let chosen { loadTone(chosen.item, chosen.index) }
+            Text("Tones").font(.headline)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(tones) { tone in toneRow(tone, showSource: collection != nil).id(tone.id) }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(chosen == nil || !connection.canLoad)
-            }
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(tones) { tone in toneRow(tone, directLoad: false, showSource: collection != nil) }
-                }
+                .onChange(of: cursor) { _, id in if let id { proxy.scrollTo(id) } }
             }
             if let item {
                 Text(item.filename).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -337,6 +344,17 @@ struct LivesetLibraryView: View {
                 }
                 .font(.caption)
             }
+        }
+        .confirmationDialog("Remove “\(collectionToRemove?.name ?? "")”?", isPresented: Binding(
+            get: { collectionToRemove != nil }, set: { if !$0 { collectionToRemove = nil } }
+        ), titleVisibility: .visible) {
+            Button("Remove collection", role: .destructive) {
+                if let collectionToRemove, library.removeCollection(id: collectionToRemove.id) { route = nil }
+                collectionToRemove = nil
+            }
+            Button("Cancel", role: .cancel) { collectionToRemove = nil }
+        } message: {
+            Text("The collection disappears from Workbench. Its tones stay in their livesets and in Favorites.")
         }
     }
 
@@ -352,32 +370,24 @@ struct LivesetLibraryView: View {
         }
     }
 
-    private func toneRow(_ tone: Tone, directLoad: Bool, showSource: Bool = true) -> some View {
+    /// Every tone row offers the same actions, wherever the row is shown.
+    private func toneRow(_ tone: Tone, showSource: Bool = true) -> some View {
         let active = !connection.checking && connection.loadedToneID == tone.id
-        let selected = !directLoad && selectedTone == tone.reference
         return HStack(spacing: 8) {
-            if directLoad {
-                toneLabel(tone, showSource: showSource, inline: true)
-                Spacer()
-            } else {
-                Button { selectedTone = tone.reference } label: {
-                    HStack { toneLabel(tone, showSource: showSource); Spacer() }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
+            toneLabel(tone, showSource: showSource, inline: true)
+            Spacer()
             if active {
                 Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.accentColor)
             }
-            if directLoad {
-                toneActions(tone)
-            }
+            toneActions(tone)
             ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, directLoad ? 2 : 7)
-        .background(Color.accentColor.opacity(selected ? 0.17 : active ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.vertical, 2)
+        .background(Color.accentColor.opacity(active ? 0.12 : cursor == tone.id ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .leading) {
+            if cursor == tone.id { Capsule().fill(Color.accentColor).frame(width: 3).padding(.vertical, 3) }
+        }
     }
 
     private func toneActions(_ tone: Tone) -> some View {
@@ -392,13 +402,16 @@ struct LivesetLibraryView: View {
                         else { Text(category.title) }
                     }
                 }
+                Divider()
+                Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }
+                    .disabled(connection.slotGate != .ready)
             } label: {
-                Label("Change category", systemImage: "tag").labelStyle(.iconOnly)
+                Label("Tone actions", systemImage: "tag").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Change category for \(tone.name)")
-            .help("Change category")
+            .accessibilityLabel("Category and more actions for \(tone.name)")
+            .help("Change category, or save to a saved amp channel")
                 Button("Load on amp") { loadTone(tone.item, tone.index) }
                     .disabled(!connection.canLoad)
                     .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(tone.name) on the amp")
@@ -466,6 +479,38 @@ struct LivesetLibraryView: View {
 
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
 
+    /// Rows in the order they are shown; the cursor moves over these.
+    private var keyRows: [Tone] {
+        switch route {
+        case .liveset(let id): library.livesets.first(where: { $0.id == id }).map { tones($0) } ?? []
+        case .collection(let id): library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []
+        case nil: layout == .list ? shownCategories.flatMap { groupedTones[$0] ?? [] } : []
+        }
+    }
+
+    /// Arrow keys move the cursor, Return loads the tone under it, Space favorites it.
+    /// Active only while this library is on screen and nothing is being typed or pressed.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+              !(event.window?.firstResponder is NSTextView) else { return false }
+        let rows = keyRows
+        let key = event.charactersIgnoringModifiers ?? ""
+        if key == ToneKeys.down || key == ToneKeys.up {
+            guard !rows.isEmpty else { return false }
+            cursor = ToneKeys.moved(current: cursor, over: rows.map(\.id), downward: key == ToneKeys.down)
+            return true
+        }
+        guard ToneKeys.action(for: key) != nil, !(event.window?.firstResponder is NSControl),
+              let id = ToneKeys.target(current: cursor, over: rows.map(\.id)),
+              let row = rows.first(where: { $0.id == id }) else { return false }
+        switch ToneKeys.action(for: key) {
+        case .load: loadTone(row.item, row.index)
+        case .favorite: library.toggleFavorite(row.id)
+        case nil: break
+        }
+        return true
+    }
+
     private struct EditLibraryEntry: View {
         @State var draft: Editor
         let allTones: [Tone]
@@ -530,6 +575,57 @@ struct LivesetLibraryView: View {
                     .contains { $0.localizedCaseInsensitiveContains(filter) }
             }
         }
+    }
+}
+
+/// Keyboard shortcuts for the tone lists, kept apart from the view so they can be tested.
+enum ToneKeys {
+    enum Action { case load, favorite }
+    /// The characters AppKit reports for the down and up arrow keys.
+    static let down = "\u{F701}"
+    static let up = "\u{F702}"
+
+    /// Where the cursor lands after an arrow key. It starts on the first tone and stops at the ends.
+    static func moved(current: String?, over ids: [String], downward: Bool) -> String? {
+        guard !ids.isEmpty else { return nil }
+        let index = current.flatMap { ids.firstIndex(of: $0) }
+        return ids[index.map { downward ? min($0 + 1, ids.count - 1) : max($0 - 1, 0) } ?? 0]
+    }
+
+    /// What a key does to the tone under the cursor; nil when the key is not a shortcut.
+    static func action(for characters: String?) -> Action? {
+        switch characters {
+        case "\r", "\u{3}": .load
+        case " ": .favorite
+        default: nil
+        }
+    }
+
+    /// The tone Return or Space acts on: only a cursor that sits on a row that is still shown.
+    static func target(current: String?, over ids: [String]) -> String? {
+        current.flatMap { ids.contains($0) ? $0 : nil }
+    }
+}
+
+/// Watches keys for the library's own window. The action returns true for keys it used.
+private struct ToneKeyMonitor: NSViewRepresentable {
+    let action: (NSEvent) -> Bool
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ nsView: Watcher, context: Context) { nsView.action = action }
+
+    final class Watcher: NSView {
+        var action: ((NSEvent) -> Bool)?
+        private var monitor: Any?
+        override func viewDidMoveToWindow() {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, self.action?(event) == true else { return event }
+                return nil
+            }
+        }
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }
 }
 

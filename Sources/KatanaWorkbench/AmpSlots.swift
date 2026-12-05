@@ -106,12 +106,12 @@ enum SlotStore {
         }
     }
 
-    static func latestBackup(for slot: AmpSlot, in folder: URL) -> KatanaSlotBackup? {
+    static func latestBackup(for slot: AmpSlot, in folder: URL) -> (url: URL, record: KatanaSlotBackup)? {
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return urls.filter { $0.lastPathComponent.hasPrefix("slot-\(slot.rawValue)-") && $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
-            .compactMap { try? JSONDecoder().decode(KatanaSlotBackup.self, from: Data(contentsOf: $0)) }
-            .first { $0.slot == slot && usable($0) }
+            .compactMap { url in (try? JSONDecoder().decode(KatanaSlotBackup.self, from: Data(contentsOf: url))).map { (url, $0) } }
+            .first { $0.1.slot == slot && usable($0.1) }
     }
 
     /// The only persistent write. Order is fixed: check, back up, write, read back.

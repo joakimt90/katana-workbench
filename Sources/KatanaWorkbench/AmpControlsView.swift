@@ -8,6 +8,10 @@ struct AmpControlsView: View {
             Text(connection.issue?.line ?? connection.status).font(.headline)
             Text(connection.detail).font(.callout).foregroundStyle(.secondary)
             if let controls = connection.controls {
+                Label("Each slider writes to the amp as soon as you let go", systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Warning: each slider writes to the amp as soon as you let go")
                 VStack(spacing: 8) {
                     ForEach(Array(zip(["Gain", "Bass", "Middle", "Treble", "Presence", "Channel volume"], [18, 20, 21, 22, 23, 24])), id: \.0) { label, offset in
                         ControlRow(title: label, value: Int(controls[offset]), busy: connection.checking,
@@ -35,7 +39,7 @@ struct AmpControlsView: View {
                 .controlSize(.small)
                 .disabled(connection.checking)
             }
-            Text("Changes apply to the current temporary tone. Saved-channel writing and detailed effect parameters are not implemented yet.")
+            Text("Changes apply to the current temporary tone, not to the saved channels. Effect switches write at once. Detailed effect parameters are not available here.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -42,7 +42,7 @@ struct ConnectionSetupView: View {
                 }
                 Divider()
                 Text("Scope").font(.headline)
-                Text("Direct loading and controls are verified for Katana-50 MkII. Presets for other generations are rejected. Send/Return is disabled during transfer because this model has no effects loop. Saving to amp slots, detailed effect parameters and automatic audio recording still need implementation and verification.")
+                Text("Direct loading and controls are verified for Katana-50 MkII. Presets for other generations are rejected. Send/Return is disabled during transfer because this model has no effects loop. Saving to the four saved channels (Slots & FS-6) follows the official Tone Studio protocol and is tested against a simulated amp, but has not yet been run on a real amp. Detailed effect parameters and automatic audio recording still need implementation.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth:.infinity,alignment:.leading)
