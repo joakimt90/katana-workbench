@@ -82,6 +82,22 @@ final class KatanaProtocolTests: XCTestCase {
         XCTAssertEqual(wire.writes,[[target],[old]])
         XCTAssertEqual(wire.checks,2)
     }
+    func testQuietLoadMutesTransferThenRestoresChosenVolume() throws {
+        let fixture = try KatanaProtocol.blocks(from: fixture(), tone: 0)
+        let patch = try XCTUnwrap(fixture.first { $0.key == "UserPatch%Patch_0" })
+        var previous = fixture
+        let patchIndex = try XCTUnwrap(previous.firstIndex { $0.key == patch.key })
+        previous[patchIndex].data[KatanaProtocol.channelVolumeOffset] = 61
+        var target = fixture
+        let targetIndex = try XCTUnwrap(target.firstIndex { $0.key == patch.key })
+        target[targetIndex].data[KatanaProtocol.channelVolumeOffset] = 48
+        let wire = FakeWire(failAlways: false, failFirst: false)
+        try AmpConnection.applyQuietly(target, previous: previous, finalVolume: 48, wire: wire, backup: URL(fileURLWithPath: "/tmp/quiet-backup.json"))
+        XCTAssertEqual(wire.writes.first?.first?.data, [0])
+        XCTAssertEqual(wire.writes[1].first { $0.key == patch.key }?.data[KatanaProtocol.channelVolumeOffset], 0)
+        XCTAssertEqual(wire.writes.last?.first?.data, [48])
+        XCTAssertEqual(wire.checks, 3)
+    }
     func testFailedRollbackKeepsBackupLocationInError() throws {
         let wire = FakeWire(failAlways:true)
         let block = KatanaBlock(key:"old",address:KatanaProtocol.temporary,data:[0])
@@ -100,10 +116,11 @@ private final class FakeWire: KatanaDeviceIO {
     var writes: [[KatanaBlock]] = []
     var checks = 0
     let failAlways: Bool
-    init(failAlways:Bool) { self.failAlways = failAlways }
+    let failFirst: Bool
+    init(failAlways:Bool, failFirst: Bool = true) { self.failAlways = failAlways; self.failFirst = failFirst }
     func writeTemporary(_ blocks:[KatanaBlock]) throws { writes.append(blocks) }
     func verify(_ blocks:[KatanaBlock]) throws {
         checks += 1
-        if failAlways || checks == 1 { throw KatanaError.message("simulated readback failure") }
+        if failAlways || (failFirst && checks == 1) { throw KatanaError.message("simulated readback failure") }
     }
 }

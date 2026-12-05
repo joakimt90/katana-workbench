@@ -18,7 +18,6 @@ struct ContentView: View {
     @ObservedObject var connection: AmpConnection
 
     var body: some View {
-        VStack(spacing: 0) {
         NavigationSplitView {
             List(selection: $selection) {
                 sidebarHeading("Sound library")
@@ -34,7 +33,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Button { showsTuner.toggle() } label: {
                         Label("Tuner", systemImage: "tuningfork")
-                            .font(.callout.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -48,17 +47,23 @@ struct ContentView: View {
                     .padding(.bottom, 4)
                     Divider()
                     HStack {
-                        Text("ON YOUR KATANA").font(.caption2.weight(.semibold))
-                        Spacer()
-                        Circle().fill(connection.currentName == nil ? Color.gray : Color.green).frame(width: 7, height: 7)
+                        Text("NOW PLAYING").font(.caption.weight(.semibold))
                     }
+                    Text(connection.currentName ?? connection.stateLine)
+                        .font(.callout.weight(.semibold)).lineLimit(1).help(connection.currentName ?? connection.stateLine)
+                    HStack(spacing: 6) {
+                        Circle().fill(connection.currentName == nil ? Color.gray : Color.green).frame(width: 7, height: 7)
+                        Text(connection.stateLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Divider()
+                    Text("ON YOUR KATANA").font(.caption.weight(.semibold))
                     ForEach(AmpSlot.displayOrder) { slot in
                         HStack(spacing: 6) {
                             Text(slot.title).foregroundStyle(.secondary)
                             Spacer(minLength: 3)
                             Text(connection.slotNames[slot] ?? "Not read").lineLimit(1).truncationMode(.tail)
                         }
-                        .font(.caption)
+                        .font(.callout)
                     }
                     HStack {
                         if connection.slotNames.isEmpty {
@@ -69,7 +74,7 @@ struct ContentView: View {
                         Button("Manage slots →") { selection = "amp:setup" }
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(.callout)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,6 +83,28 @@ struct ContentView: View {
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if connection.checking, let label = connection.operationLabel {
+                        ProgressView().controlSize(.small)
+                        Text(label).font(.caption).lineLimit(1)
+                    }
+                    Button {
+                        connection.restore()
+                    } label: {
+                        Label(connection.restoreName.map { "Restore \($0)" } ?? "Restore previous tone", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(connection.currentName == nil || connection.restoreURL == nil || connection.checking)
+                    .help("Restore previous tone, including volume")
+                    Menu {
+                        Toggle("Keep volume", isOn: $connection.keepVolume)
+                            .disabled(connection.checking)
+                        Toggle("Quiet load", isOn: $connection.quietLoad)
+                            .disabled(connection.checking)
+                        Divider()
+                        Button("Check amp") { connection.check() }.disabled(connection.checking)
+                        Button("Connection details") { selection = "amp:connect" }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
                 ToolbarItem {
                     Button { library.showImportPanel() } label: {
                         Label("Import .tsl", systemImage: "square.and.arrow.down")
@@ -114,8 +141,6 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .background(SidebarToggleHider())
-        NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
-        }
         .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
@@ -162,14 +187,14 @@ struct ContentView: View {
 
     private func sidebarHeading(_ title: String) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
+            .font(.callout.weight(.semibold))
             .foregroundStyle(.secondary)
             .listRowSeparator(.hidden)
             .accessibilityAddTraits(.isHeader)
     }
 
     private func sidebarLink(_ title: String, systemImage: String, tint: Color, tag: String) -> some View {
-        Label { Text(title) } icon: { Image(systemName: systemImage).foregroundStyle(tint) }
+        Label { Text(title).font(.body) } icon: { Image(systemName: systemImage).foregroundStyle(tint) }
             .tag(tag)
             .accessibilityLabel(title)
     }

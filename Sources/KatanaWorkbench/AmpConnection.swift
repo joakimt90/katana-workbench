@@ -23,6 +23,8 @@ final class AmpConnection: ObservableObject {
     @Published var keepVolume: Bool {
         didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
     }
+    @Published var quietLoad = true
+    @Published private(set) var operationLabel: String?
     private let preferences: UserDefaults
     private let session: KatanaSession
     private let queue: DispatchQueue
@@ -127,6 +129,7 @@ final class AmpConnection: ObservableObject {
         } else {
             operationID = UUID()
             checking = true
+            operationLabel = toneID == nil ? "Working with amp…" : "Quietly loading tone…"
             errorMessage = nil
             issue = nil
             notice = nil
@@ -139,7 +142,7 @@ final class AmpConnection: ObservableObject {
         if ports != availablePorts { ports = availablePorts }
         Task {
             defer {
-                if automatic { backgroundRead = false } else { checking = false }
+                if automatic { backgroundRead = false } else { checking = false; operationLabel = nil }
             }
             do {
                 let result: Result = try await withCheckedThrowingContinuation { continuation in
@@ -219,6 +222,7 @@ final class AmpConnection: ObservableObject {
     func load(_ bytes: Data, tone: Int, toneID: String) {
         let folder = backupFolder
         let preserveVolume = keepVolume
+        let useQuietLoad = quietLoad
         perform(toneID: toneID) { wire in
             let requested = try KatanaProtocol.blocks(from:bytes,tone:tone)
             let adapted = KatanaProtocol.adaptedFor50(requested)
@@ -228,7 +232,12 @@ final class AmpConnection: ObservableObject {
             let keptVolume = preserveVolume ? target.first { $0.key == "UserPatch%Patch_0" }!.data[KatanaProtocol.channelVolumeOffset] : nil
             let volumeMessage = keptVolume.map { " Channel volume kept at \($0)." } ?? " Preset channel volume applied."
             let backup = try Self.save(previous,in:folder)
-            try Self.apply(target,previous:previous,wire:wire,backup:backup)
+            if useQuietLoad {
+                let volume = target.first { $0.key == "UserPatch%Patch_0" }!.data[KatanaProtocol.channelVolumeOffset]
+                try Self.applyQuietly(target, previous: previous, finalVolume: volume, wire: wire, backup: backup)
+            } else {
+                try Self.apply(target,previous:previous,wire:wire,backup:backup)
+            }
             let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
             return Result(name:KatanaProtocol.name(in:target),controls:controls,
                 message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire),
@@ -338,6 +347,29 @@ final class AmpConnection: ObservableObject {
             do { try wire.writeTemporary(previous); try wire.verify(previous) }
             catch { throw KatanaError.message("Transfer failed and automatic restore could not be verified. Reconnect USB and use backup at \(backup.path). \(error.localizedDescription)") }
             throw KatanaError.message("Transfer failed; the previous tone was restored and verified. \(failure)")
+        }
+    }
+
+    nonisolated static func applyQuietly(_ target: [KatanaBlock], previous: [KatanaBlock], finalVolume: UInt8, wire: KatanaDeviceIO, backup: URL) throws {
+        guard let patchIndex = target.firstIndex(where: { $0.key == "UserPatch%Patch_0" }),
+              target[patchIndex].data.count > KatanaProtocol.channelVolumeOffset,
+              previous.contains(where: { $0.key == "UserPatch%Patch_0" }) else {
+            throw KatanaError.message("Could not prepare quiet load. Nothing was sent.")
+        }
+        var quietTarget = target
+        quietTarget[patchIndex].data[KatanaProtocol.channelVolumeOffset] = 0
+        let address = target[patchIndex].address + KatanaProtocol.channelVolumeOffset
+        let silence = KatanaBlock(key: "channel volume", address: address, data: [0])
+        let finish = KatanaBlock(key: "channel volume", address: address, data: [finalVolume])
+        do {
+            try wire.writeTemporary([silence]); try wire.verify([silence])
+            try wire.writeTemporary(quietTarget); try wire.verify(quietTarget)
+            try wire.writeTemporary([finish]); try wire.verify([finish])
+        } catch {
+            let failure = error.localizedDescription
+            do { try wire.writeTemporary(previous); try wire.verify(previous) }
+            catch { throw KatanaError.message("Quiet load failed and automatic restore could not be verified. Reconnect USB and use backup at \(backup.path). \(error.localizedDescription)") }
+            throw KatanaError.message("Quiet load failed; the previous tone was restored and verified. \(failure)")
         }
     }
 
