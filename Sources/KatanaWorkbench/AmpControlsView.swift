@@ -7,16 +7,6 @@ struct AmpControlsView: View {
             Text("Amp controls").font(.title2.bold())
             Text(connection.status).font(.headline)
             Text(connection.detail).font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Button("Read amp") { connection.check() }
-                Button("Restore previous tone") { connection.restore() }
-                    .disabled(connection.restoreURL == nil)
-            }
-            .disabled(connection.checking)
-            Toggle("Keep volume", isOn: $connection.keepVolume)
-                .disabled(connection.checking)
-            Text("Preserves channel volume on preset loads. Different models, gain and effects can still sound louder or quieter. Restore uses the backup’s volume.")
-                .font(.caption).foregroundStyle(.secondary)
             if let controls = connection.controls {
                 ForEach(Array(zip(["Gain","Bass","Middle","Treble","Presence","Channel volume"],[18,20,21,22,23,24])),id:\.0) { label,offset in
                     ControlRow(title:label,value:Int(controls[offset]),busy:connection.checking) { connection.setControl(offset:offset,value:$0) }

@@ -99,22 +99,8 @@ struct ContentView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Button("Connect & test") { selection = "amp:connect" }
-                if let name = connection.currentName, !connection.checking {
-                    Label("On amp: \(name)", systemImage: "speaker.wave.2")
-                        .font(.callout.weight(.semibold))
-                        .help("Last verified tone. Workbench checks the amp automatically.")
-                } else {
-                    Text(connection.status).font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(connection.checking ? "Checking…" : "Check amp") { connection.check() }
-                    .disabled(connection.checking)
-            }
-            .padding(10)
-            .background(.bar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
         .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
@@ -228,18 +214,12 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedTone == nil || connection.checking)
-                Button("Restore previous tone") { connection.restore() }
-                    .disabled(connection.restoreURL == nil || connection.checking)
                 Button("Prepare for Tone Studio…") {
                     prepareHandoff(item, tone: selectedTone.map { item.toneNames[$0] })
                 }
                 Button("Export original .tsl…") { library.showExportPanel(for: item) }
                 Button("All sounds") { searchText = ""; selection = "shelf:all" }
             }
-            Toggle("Keep volume", isOn: $connection.keepVolume)
-                .disabled(connection.checking)
-            Text("Keeps the amp’s current channel volume when loading. Gain and effects can still change perceived loudness. Restore recovers the exact backup volume.")
-                .font(.caption).foregroundStyle(.secondary)
             TextField("Find tones in this liveset", text: $searchText)
                 .textFieldStyle(.roundedBorder)
             Divider()
@@ -314,5 +294,57 @@ struct ContentView: View {
             Text("Use Connect & test to read the amp and load a metal tone directly. Tone Studio remains optional for functions Workbench does not yet provide.")
                 .font(.callout).foregroundStyle(.secondary)
         }
+    }
+}
+
+
+private struct NowPlayingBar: View {
+    @ObservedObject var connection: AmpConnection
+    let showSetup: () -> Void
+
+    private var connected: Bool { connection.currentName != nil }
+    private var tone: String {
+        guard let name = connection.currentName else { return "No tone verified" }
+        return name.isEmpty ? "Unnamed tone" : name
+    }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "speaker.wave.2")
+                .foregroundStyle(connected ? Color.accentColor : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Now playing · \(tone)")
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .help(tone)
+                Text(connection.checking ? "Working with amp…" : connected ? "Katana connected" : connection.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("Workbench checks the amp automatically.")
+            }
+            Spacer(minLength: 8)
+            Toggle("Keep volume", isOn: $connection.keepVolume)
+                .disabled(connection.checking)
+                .help("Preserve channel volume when loading a preset. Gain and effects can still change loudness.")
+            Button("Restore previous tone") { connection.restore() }
+                .disabled(!connected || connection.restoreURL == nil || connection.checking)
+                .help("Restore the previous temporary tone, including its volume.")
+            Menu {
+                Button("Check amp") { connection.check() }
+                    .disabled(connection.checking)
+                Button("Connection details", action: showSetup)
+            } label: {
+                Label("Amp connection", systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
+            }
+            .fixedSize()
+            .help("Amp connection")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
