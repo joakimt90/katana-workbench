@@ -38,27 +38,40 @@ protocol KatanaDeviceIO {
 final class KatanaTransport: KatanaDeviceIO {
     private var client = MIDIClientRef()
     private var output = MIDIPortRef()
-    private var destination = MIDIEndpointRef()
+    let source: MIDIEndpointRef
+    let destination: MIDIEndpointRef
+    private(set) var identified = false
     private let replies = MIDIReplies()
     private(set) var device: UInt8 = 0
 
-    init() throws {
+    static func mainEndpoints() throws -> (source: MIDIEndpointRef, destination: MIDIEndpointRef) {
+        let sources = (0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) }.filter { name($0) == "KATANA" }
+        let destinations = (0..<MIDIGetNumberOfDestinations()).map { MIDIGetDestination($0) }.filter { name($0) == "KATANA" }
+        guard let source = sources.first, let destination = destinations.first else {
+            throw KatanaError.message("No main KATANA MIDI port. Power on the amp and connect USB.")
+        }
+        guard sources.count == 1, destinations.count == 1 else {
+            throw KatanaError.message("Multiple KATANA MIDI ports found. Connect one Katana at a time.")
+        }
+        return (source, destination)
+    }
+
+    init(source: MIDIEndpointRef, destination: MIDIEndpointRef) throws {
+        self.source = source
+        self.destination = destination
         let status = MIDIClientCreateWithBlock(("Katana Workbench "+UUID().uuidString) as CFString,&client) { _ in }
         guard status == noErr else { throw KatanaError.message("Cannot open MIDI (\(status)).") }
         var input = MIDIPortRef()
         let buffer = replies
         let inputStatus = MIDIInputPortCreateWithBlock(client,"Katana replies" as CFString,&input) { list,_ in buffer.receive(list) }
         guard inputStatus == noErr else { MIDIClientDispose(client); client = 0; throw KatanaError.message("Cannot listen to the amp.") }
-        for index in 0..<MIDIGetNumberOfSources() {
-            let source = MIDIGetSource(index)
-            if Self.name(source) == "KATANA" { MIDIPortConnectSource(input,source,nil) }
+        let connectStatus = MIDIPortConnectSource(input, source, nil)
+        let outputStatus = MIDIOutputPortCreate(client, "Katana requests" as CFString, &output)
+        guard connectStatus == noErr, outputStatus == noErr else {
+            MIDIClientDispose(client)
+            client = 0
+            throw KatanaError.message("Cannot connect to the KATANA MIDI ports.")
         }
-        for index in 0..<MIDIGetNumberOfDestinations() {
-            let endpoint = MIDIGetDestination(index)
-            if Self.name(endpoint) == "KATANA" { destination = endpoint }
-        }
-        let outputStatus = MIDIOutputPortCreate(client,"Katana requests" as CFString,&output)
-        guard destination != 0, outputStatus == noErr else { MIDIClientDispose(client); client = 0; throw KatanaError.message("No main KATANA MIDI port. Power on the amp and connect USB.") }
     }
     deinit { if client != 0 { MIDIClientDispose(client) } }
     static func name(_ endpoint: MIDIEndpointRef) -> String {
@@ -86,7 +99,9 @@ final class KatanaTransport: KatanaDeviceIO {
             for message in replies.drain() {
                 if let model = AmpConnection.model(from:message) {
                     guard message[10] == 5 else { throw KatanaError.message("Direct loading is verified only for Katana-50 MkII.") }
-                    device = message[2]; return model
+                    device = message[2]
+                    identified = true
+                    return model
                 }
             }
         }

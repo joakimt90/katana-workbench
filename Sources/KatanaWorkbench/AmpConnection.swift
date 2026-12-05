@@ -20,6 +20,9 @@ final class AmpConnection: ObservableObject {
     private let session: KatanaSession
     private let queue: DispatchQueue
     private let backupFolder: URL
+    private var monitorTask: Task<Void, Never>?
+    private var backgroundRead = false
+    private var operationID = UUID()
 
     init(backupFolder: URL? = nil, preferences: UserDefaults = .standard) {
         self.preferences = preferences
@@ -31,6 +34,8 @@ final class AmpConnection: ObservableObject {
             .appendingPathComponent("KatanaWorkbench/Backups",isDirectory:true)
         restoreURL = Self.latestBackup(in:self.backupFolder)
     }
+
+    deinit { monitorTask?.cancel() }
 
     nonisolated static func model(from bytes: [UInt8]) -> String? {
         guard bytes.count >= 15,
@@ -47,6 +52,7 @@ final class AmpConnection: ObservableObject {
         let message: String
         var backup: URL?
         var effects: [String: Bool] = [:]
+        var newConnection = false
     }
     nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
     nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
@@ -55,50 +61,87 @@ final class AmpConnection: ObservableObject {
         return values
     }
 
-    private func perform(reportErrors: Bool = true, toneID: String? = nil, _ operation: @escaping (KatanaTransport) throws -> Result) {
+    private func perform(
+        reportErrors: Bool = true, toneID: String? = nil, automatic: Bool = false,
+        _ operation: @escaping (KatanaTransport) throws -> Result
+    ) {
         guard !checking else { return }
-        checking = true
-        errorMessage = nil
-        status = "Working with amp…"
-        ports = (0..<MIDIGetNumberOfDestinations()).map { KatanaTransport.name(MIDIGetDestination($0)) }
-            .filter { $0.uppercased().contains("KATANA") }
+        if automatic {
+            guard !backgroundRead else { return }
+            backgroundRead = true
+            if status == "Amp not checked" { status = "Looking for Katana…" }
+        } else {
+            operationID = UUID()
+            checking = true
+            errorMessage = nil
+            status = "Working with amp…"
+        }
+        let id = operationID
         let session = self.session
+        let availablePorts = (0..<MIDIGetNumberOfDestinations()).map { KatanaTransport.name(MIDIGetDestination($0)) }
+            .filter { $0.uppercased().contains("KATANA") }
+        if ports != availablePorts { ports = availablePorts }
         Task {
+            defer {
+                if automatic { backgroundRead = false } else { checking = false }
+            }
             do {
                 let result: Result = try await withCheckedThrowingContinuation { continuation in
                     queue.async {
-                        do { continuation.resume(returning:try operation(session.connect())) }
-                        catch { session.disconnect(); continuation.resume(throwing:error) }
+                        do { continuation.resume(returning: try operation(session.connect())) }
+                        catch { session.disconnect(); continuation.resume(throwing: error) }
                     }
                 }
-                loadedToneID = toneID
-                currentName = result.name
-                controls = result.controls
-                effects = result.effects
-                status = "\(result.name) · verified on amp"
-                detail = result.message
+                guard id == operationID else { return }
+                let sameTone = currentName == result.name && controls == result.controls && effects == result.effects
+                if !automatic || !sameTone || result.newConnection {
+                    loadedToneID = toneID
+                    currentName = result.name
+                    controls = result.controls
+                    effects = result.effects
+                    status = "\(result.name) · verified on amp"
+                    detail = result.message
+                }
                 if let url = result.backup { restoreURL = url }
             } catch {
+                guard id == operationID else { return }
                 loadedToneID = nil
                 currentName = nil
                 controls = nil
                 effects = [:]
-                status = reportErrors ? "Amp operation failed" : "Offline · connect USB, then Check amp"
                 detail = error.localizedDescription
-                errorMessage = reportErrors ? error.localizedDescription : nil
-                restoreURL = Self.latestBackup(in:backupFolder)
+                if !automatic { restoreURL = Self.latestBackup(in: backupFolder) }
+                status = reportErrors ? "Amp operation failed" : "Offline · reconnecting automatically"
+                if reportErrors { errorMessage = error.localizedDescription }
             }
-            checking = false
+        }
+    }
+
+    func startMonitoring() {
+        guard monitorTask == nil else { return }
+        monitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard self != nil else { break }
+                self?.readAmp(automatic: true, reportErrors: false, confirmModel: false)
+                do { try await Task.sleep(for: .seconds(2)) }
+                catch { break }
+            }
         }
     }
 
     func check(reportErrors: Bool = true) {
-        perform(reportErrors: reportErrors) { wire in
-            _ = try wire.identify()
-            let name = try wire.read(address:KatanaProtocol.temporary,count:16)
-            let controls = try wire.read(address:KatanaProtocol.temporary+16,count:72)
-            return Result(name:String(decoding:name,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines),
-                controls:controls,message:"Read directly from Katana-50 MkII. No settings changed.",effects:try Self.effectState(wire))
+        readAmp(automatic: false, reportErrors: reportErrors, confirmModel: true)
+    }
+
+    private func readAmp(automatic: Bool, reportErrors: Bool, confirmModel: Bool) {
+        perform(reportErrors: reportErrors, automatic: automatic) { wire in
+            let newConnection = !wire.identified
+            if confirmModel || newConnection { _ = try wire.identify() }
+            let name = try wire.read(address: KatanaProtocol.temporary, count: 16)
+            let controls = try wire.read(address: KatanaProtocol.temporary + 16, count: 72)
+            return Result(name: String(decoding: name, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+                controls: controls, message: "Read directly from Katana-50 MkII. No settings changed.",
+                effects: try Self.effectState(wire), newConnection: newConnection)
         }
     }
 
@@ -222,8 +265,12 @@ private final class KatanaSession: @unchecked Sendable {
     init(queue: DispatchQueue) { self.queue = queue }
     func connect() throws -> KatanaTransport {
         dispatchPrecondition(condition: .onQueue(queue))
-        if let transport { return transport }
-        let connection = try KatanaTransport()
+        let endpoints = try KatanaTransport.mainEndpoints()
+        if let transport, transport.source == endpoints.source, transport.destination == endpoints.destination {
+            return transport
+        }
+        transport = nil
+        let connection = try KatanaTransport(source: endpoints.source, destination: endpoints.destination)
         transport = connection
         return connection
     }

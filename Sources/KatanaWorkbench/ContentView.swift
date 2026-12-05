@@ -105,7 +105,7 @@ struct ContentView: View {
                 if let name = connection.currentName, !connection.checking {
                     Label("On amp: \(name)", systemImage: "speaker.wave.2")
                         .font(.callout.weight(.semibold))
-                        .help("Last verified tone. Use Check amp after switching on the amp or footswitch.")
+                        .help("Last verified tone. Workbench checks the amp automatically.")
                 } else {
                     Text(connection.status).font(.callout).foregroundStyle(.secondary)
                 }
@@ -116,7 +116,7 @@ struct ContentView: View {
             .padding(10)
             .background(.bar)
         }
-        .task { connection.check(reportErrors: false) }
+        .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
