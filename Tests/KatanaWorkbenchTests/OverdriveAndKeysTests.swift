@@ -54,4 +54,17 @@ final class OverdriveAndKeysTests: XCTestCase {
         XCTAssertNil(ToneKeys.target(current: "gone", over: ids), "a filtered-out tone is never loaded by Return")
         XCTAssertEqual(ToneKeys.target(current: "b", over: ids), "b")
     }
+
+    func testKeysStayAwayFromTypingAndFromAFocusedControl() {
+        func scope(typing: Bool = false, controlFocused: Bool = false, pointerInside: Bool = false, nothingFocused: Bool = false) -> ToneKeys.Scope {
+            ToneKeys.Scope(typing: typing, controlFocused: controlFocused, pointerInside: pointerInside, nothingFocused: nothingFocused)
+        }
+        XCTAssertTrue(scope(pointerInside: true).arrows, "pointer on the library: arrows move the cursor")
+        XCTAssertTrue(scope(nothingFocused: true).arrows, "nothing focused: arrows move the cursor")
+        XCTAssertTrue(scope(controlFocused: true, pointerInside: true).arrows, "a focused button still leaves the arrows alone")
+        XCTAssertFalse(scope(typing: true, pointerInside: true).arrows, "never while typing")
+        XCTAssertFalse(scope().arrows, "pointer elsewhere and a control focused: the sidebar keeps its arrows")
+        XCTAssertFalse(scope(controlFocused: true, pointerInside: true).returnAndSpace, "Return belongs to the focused button")
+        XCTAssertTrue(scope(pointerInside: true).returnAndSpace)
+    }
 }

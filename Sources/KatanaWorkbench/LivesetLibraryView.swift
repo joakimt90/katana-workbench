@@ -489,10 +489,9 @@ struct LivesetLibraryView: View {
     }
 
     /// Arrow keys move the cursor, Return loads the tone under it, Space favorites it.
-    /// Active only while this library is on screen and nothing is being typed or pressed.
-    private func handleKey(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
-              !(event.window?.firstResponder is NSTextView) else { return false }
+    /// The library acts only when it has the keyboard: see `ToneKeys.Scope`.
+    private func handleKey(_ event: NSEvent, scope: ToneKeys.Scope) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty, scope.arrows else { return false }
         let rows = keyRows
         let key = event.charactersIgnoringModifiers ?? ""
         if key == ToneKeys.down || key == ToneKeys.up {
@@ -500,7 +499,7 @@ struct LivesetLibraryView: View {
             cursor = ToneKeys.moved(current: cursor, over: rows.map(\.id), downward: key == ToneKeys.down)
             return true
         }
-        guard ToneKeys.action(for: key) != nil, !(event.window?.firstResponder is NSControl),
+        guard scope.returnAndSpace, ToneKeys.action(for: key) != nil,
               let id = ToneKeys.target(current: cursor, over: rows.map(\.id)),
               let row = rows.first(where: { $0.id == id }) else { return false }
         switch ToneKeys.action(for: key) {
@@ -581,6 +580,19 @@ struct LivesetLibraryView: View {
 /// Keyboard shortcuts for the tone lists, kept apart from the view so they can be tested.
 enum ToneKeys {
     enum Action { case load, favorite }
+
+    /// Who has the keyboard at the moment a key goes down.
+    struct Scope: Equatable {
+        let typing: Bool
+        let controlFocused: Bool
+        let pointerInside: Bool
+        let nothingFocused: Bool
+
+        /// Arrows act when nothing is typed and the pointer rests on the library, or no control has focus.
+        var arrows: Bool { !typing && (pointerInside || nothingFocused) }
+        /// Return and Space also stay away from a focused button, which uses the same keys.
+        var returnAndSpace: Bool { arrows && !controlFocused }
+    }
     /// The characters AppKit reports for the down and up arrow keys.
     static let down = "\u{F701}"
     static let up = "\u{F702}"
@@ -607,22 +619,30 @@ enum ToneKeys {
     }
 }
 
-/// Watches keys for the library's own window. The action returns true for keys it used.
+/// Watches keys for the library's own window and reports who has the keyboard.
 private struct ToneKeyMonitor: NSViewRepresentable {
-    let action: (NSEvent) -> Bool
+    let action: (NSEvent, ToneKeys.Scope) -> Bool
     func makeNSView(context: Context) -> Watcher { Watcher() }
     func updateNSView(_ nsView: Watcher, context: Context) { nsView.action = action }
 
     final class Watcher: NSView {
-        var action: ((NSEvent) -> Bool)?
+        var action: ((NSEvent, ToneKeys.Scope) -> Bool)?
         private var monitor: Any?
         override func viewDidMoveToWindow() {
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             super.viewDidMoveToWindow()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window = self.window, event.window === window, self.action?(event) == true else { return event }
-                return nil
+                guard let self, let window = self.window, event.window === window else { return event }
+                let responder = window.firstResponder
+                let responderName = responder.map { String(describing: type(of: $0)) } ?? ""
+                let onScreen = window.convertToScreen(convert(bounds, to: nil))
+                let scope = ToneKeys.Scope(
+                    typing: responder is NSTextView,
+                    controlFocused: responder is NSControl,
+                    pointerInside: onScreen.contains(NSEvent.mouseLocation),
+                    nothingFocused: responder is NSWindow || responder === window.contentView || responderName.hasPrefix("NSHostingView"))
+                return self.action?(event, scope) == true ? nil : event
             }
         }
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }

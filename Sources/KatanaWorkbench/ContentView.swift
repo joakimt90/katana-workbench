@@ -64,7 +64,7 @@ struct ContentView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .toolbar(removing: .sidebarToggle)
+        .background(SidebarToggleHider())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
@@ -194,6 +194,43 @@ struct ContentView: View {
     }
 }
 
+
+    /// Takes the automatic "Hide Sidebar" button out of the window toolbar. This small sidebar is
+    /// always needed, and SwiftUI's own `toolbar(removing: .sidebarToggle)` has no effect on this macOS.
+    private struct SidebarToggleHider: NSViewRepresentable {
+        func makeNSView(context: Context) -> Watcher { Watcher() }
+        func updateNSView(_ nsView: Watcher, context: Context) { nsView.applyLater() }
+
+        final class Watcher: NSView {
+            private static let toggles: Set<NSToolbarItem.Identifier> = [
+                NSToolbarItem.Identifier("NSToolbarToggleSidebarItem"), NSToolbarItem.Identifier("NSToolbarToggleSidebarIdentifier")]
+            /// A ceiling, so a toolbar that keeps putting the button back can never start a loop.
+            private static let limit = 20
+            private var observer: NSObjectProtocol?
+            private var removals = 0
+
+            override func viewDidMoveToWindow() {
+                if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+                super.viewDidMoveToWindow()
+                guard let toolbar = window?.toolbar else { return }
+                observer = NotificationCenter.default.addObserver(forName: Notification.Name("NSToolbarDidAddItemNotification"),
+                                                                 object: toolbar, queue: .main) { [weak self] _ in self?.applyLater() }
+                applyLater()
+            }
+            func applyLater() { DispatchQueue.main.async { self.apply() } }
+            private func apply() {
+                guard let toolbar = window?.toolbar, removals < Self.limit else { return }
+                for index in stride(from: toolbar.items.count - 1, through: 0, by: -1) {
+                    let item = toolbar.items[index]
+                    if Self.toggles.contains(item.itemIdentifier) || item.label.lowercased() == "hide sidebar" {
+                        toolbar.removeItem(at: index)
+                        removals += 1
+                    }
+                }
+            }
+            deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+        }
+    }
 
 private struct NowPlayingBar: View {
     @ObservedObject var connection: AmpConnection

@@ -146,9 +146,8 @@ struct SlotSaveSheet: View {
     }
     private var matches: [Choice] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Array(library.sortedTones().compactMap { reference in library.source(for: reference).map { Choice(item: $0, index: reference.index) } }
+        return library.sortedTones().compactMap { reference in library.source(for: reference).map { Choice(item: $0, index: reference.index) } }
             .filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || library.displayName(for: $0.item).localizedCaseInsensitiveContains(term) || $0.item.filename.localizedCaseInsensitiveContains(term) }
-            .prefix(80))
     }
 
     var body: some View {
@@ -169,6 +168,7 @@ struct SlotSaveSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(flow.step == .saving ? "Saving…" : "Overwrite \(slot.title)…", role: .destructive) { flow.askToConfirm() }
                     .buttonStyle(.borderedProminent)
+                    .tint(.red)
                     .disabled(!canOverwrite)
             }
         }
