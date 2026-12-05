@@ -4,6 +4,7 @@ import AppKit
 struct SoundShelfView: View {
     @ObservedObject var library: LibraryStore
     @StateObject private var player = SamplePlayer()
+    @State private var discoveryStyle: SoundStyle?
     @State private var sampleToRemove: String?
     let shelf: String
     @Binding var searchText: String
@@ -42,20 +43,21 @@ struct SoundShelfView: View {
 
     private var title: String {
         switch shelf {
-        case "metal": "Metal"
-        case "fuzz": "Fuzz"
-        case "distortion": "Distortion"
+        case "discover": "Discover"
         case "favorites": "Favorites"
         default: "Sounds for your Katana"
         }
     }
 
     private var visiblePicks: [SoundPick] {
-        CuratedSounds.picks.filter { pick in
-            let inShelf = shelf == "all" ||
-                (shelf == "favorites" && library.favoriteIDs.contains(pick.id)) ||
-                pick.style.id == shelf
-            return inShelf && pick.matches(searchText)
+        switch shelf {
+        case "discover":
+            CuratedSounds.availablePicks(importedFilenames: library.livesets.map(\.filename))
+                .filter { (discoveryStyle == nil || $0.style == discoveryStyle) && $0.matches(searchText) }
+        case "favorites":
+            CuratedSounds.picks.filter { library.favoriteIDs.contains($0.id) && $0.matches(searchText) }
+        default:
+            []
         }
     }
 
@@ -68,7 +70,7 @@ struct SoundShelfView: View {
                     Text("\(favoriteTones.count) tones · \(visibleImports.count) livesets · \(visiblePicks.count) catalogue")
                         .foregroundStyle(.secondary)
                 } else if shelf == "all" {
-                    Text("\(visibleImports.count) downloaded · \(visiblePicks.count) catalogue")
+                    Text("\(visibleImports.count) imported livesets")
                         .foregroundStyle(.secondary)
                 } else {
                     Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
@@ -86,11 +88,20 @@ struct SoundShelfView: View {
                 Text("Drop MkII .tsl files into Tone_files, then click Import from Tone_files.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text("Curated MkII livesets. Watch creator demos where available, or attach your own recording. These listings have not been auditioned on your amp.")
-                .font(.callout).foregroundStyle(.secondary)
+            if shelf == "discover" {
+                Picker("Sound style", selection: $discoveryStyle) {
+                    Text("All styles").tag(nil as SoundStyle?)
+                    ForEach(SoundStyle.allCases) { style in
+                        Text(style.rawValue).tag(Optional(style))
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 380)
+            }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find sounds or creators", text: $searchText)
+                TextField(shelf == "all" ? "Find imported sounds" : "Find sounds or creators", text: $searchText)
                     .textFieldStyle(.plain)
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -124,7 +135,9 @@ struct SoundShelfView: View {
                                 }
                             }
                             if !visiblePicks.isEmpty {
-                                Text("Discover more · catalogue").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                                if shelf == "favorites" {
+                                    Text("Favorite catalogue sounds").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
                             ForEach(visiblePicks) { pick in
                                 soundCard(pick)
@@ -134,6 +147,7 @@ struct SoundShelfView: View {
                     }
                     .onAppear { proxy.scrollTo("top", anchor: .top) }
                     .onChange(of: shelf) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                    .onChange(of: discoveryStyle) { _, _ in proxy.scrollTo("top", anchor: .top) }
                     .onChange(of: searchText) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 }
             }
@@ -152,6 +166,14 @@ struct SoundShelfView: View {
             }
         } message: {
             Text("The copied recording will be removed from this app. Your original audio file stays where it is.")
+        }
+    }
+
+    private func styleColor(_ style: SoundStyle) -> Color {
+        switch style {
+        case .metal: .red
+        case .fuzz: .purple
+        case .distortion: .teal
         }
     }
 
@@ -209,7 +231,9 @@ struct SoundShelfView: View {
                 Spacer()
                 Text(pick.style.rawValue.uppercased())
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(styleColor(pick.style).opacity(0.18), in: Capsule())
                 Button { library.toggleFavorite(pick.id) } label: {
                     Image(systemName: library.favoriteIDs.contains(pick.id) ? "heart.fill" : "heart")
                         .foregroundStyle(library.favoriteIDs.contains(pick.id) ? .red : .secondary)

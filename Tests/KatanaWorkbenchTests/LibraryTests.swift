@@ -108,6 +108,15 @@ final class LibraryTests: XCTestCase {
         XCTAssertThrowsError(try TSLInspector.inspect(Data("{}".utf8)))
     }
 
+    func testDiscoverExcludesImportedTitlesAcrossStyles() {
+        let picks = CuratedSounds.availablePicks(importedFilenames: [
+            " HIGH  GAIN TONES.TSL", "Orange Amps.tsl", "Tight and Dark.tsl"
+        ])
+        XCTAssertEqual(picks.count, 23)
+        XCTAssertFalse(picks.contains { ["High Gain Tones", "Orange Amps", "Tight and Dark"].contains($0.title) })
+        XCTAssertTrue(picks.contains { $0.title == "Classic Metal Tones" })
+    }
+
     func testCuratedShelfHasUniqueMkIISourcesAndUsefulSearch() {
         let picks = CuratedSounds.picks
         XCTAssertEqual(picks.count, 26)

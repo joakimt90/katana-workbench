@@ -31,12 +31,8 @@ struct ContentView: View {
                 Section("Sound library") {
                     Label("All sounds", systemImage: "square.grid.2x2")
                         .tag("shelf:all")
-                    Label("Metal", systemImage: "bolt")
-                        .tag("shelf:metal")
-                    Label("Fuzz", systemImage: "waveform.path")
-                        .tag("shelf:fuzz")
-                    Label("Distortion", systemImage: "waveform")
-                        .tag("shelf:distortion")
+                    Label("Discover", systemImage: "sparkle.magnifyingglass")
+                        .tag("shelf:discover")
                     Label("Favorites", systemImage: "heart")
                         .tag("shelf:favorites")
                 }

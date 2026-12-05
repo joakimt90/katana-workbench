@@ -31,6 +31,18 @@ struct SoundPick: Identifiable {
 }
 
 enum CuratedSounds {
+    static func availablePicks(importedFilenames: [String]) -> [SoundPick] {
+        let importedTitles = Set(importedFilenames.map { filename in
+            normalizedTitle((filename as NSString).deletingPathExtension)
+        })
+        return picks.filter { !importedTitles.contains(normalizedTitle($0.title)) }
+    }
+
+    private static func normalizedTitle(_ title: String) -> String {
+        title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
     static let demoURLs: [String: URL] = [
         "1799d0d0-b87f-4b14-b7eb-33690ec61cb6": URL(string: "https://youtu.be/FxPbP1uHRXk")!,
         "9dec4673-16d1-49c4-b5ed-b60533e443dc": URL(string: "https://youtu.be/iTl4jxkh47A")!,
