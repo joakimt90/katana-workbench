@@ -46,13 +46,12 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .navigation) {
                     HStack(spacing: 10) {
-                        if Release.replacesSystemTitle { Text("Katana Workbench").font(.headline) }
+                        Text("Katana Workbench").font(.headline)
                         Text(Release.ticker).font(.headline).foregroundStyle(.red)
                             .accessibilityLabel("Version \(Release.version)")
                     }
                 }
             }
-            .systemToolbarTitleHidden()
         } detail: {
             Group {
                 if selection == "amp:connect" {
@@ -79,6 +78,7 @@ struct ContentView: View {
             NowPlayingBar(connection: connection, showSetup: { selection = "amp:connect" })
         }
         .task { connection.startMonitoring() }
+        .background(WindowTitleHider())
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
         }
@@ -261,8 +261,14 @@ private struct NowPlayingBar: View {
     }
 }
 
-private extension View {
-    @ViewBuilder func systemToolbarTitleHidden() -> some View {
-        if #available(macOS 15.0, *) { toolbar(removing: .title) } else { self }
+private struct WindowTitleHider: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { TitleHidingView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private final class TitleHidingView: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.titleVisibility = .hidden
     }
 }
