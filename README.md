@@ -16,7 +16,7 @@ On 5 December 2026, a native UI hardware test loaded 5150 (source channel volume
 
 Ten catalogue listings offer external creator demos. Attach your own audio to a catalogue listing for local playback. These recordings are illustrative and not verified recordings of each preset. Source downloads require a Roland account; presets and creator audio are not redistributed in the app. Seven official Tone Central collection links remain in the sidebar. Original imported files export byte-for-byte intact. The optional **Prepare for Tone Studio…** action remains for workflows Workbench does not implement.
 
-Run `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/katana-workbench/script/build_and_run.sh --verify` to build, ad-hoc sign, verify and open the local debug app. This is not an installed, notarized Release distribution.
+Run `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/katana-workbench/script/build_and_run.sh --verify` to build, ad-hoc sign, verify and open the local debug app. For the standalone local Release app, run the same script with `--install`. It builds Release, ad-hoc signs and verifies it, archives an existing installed bundle to `/Applications/.HOMEDEV_BACKUPS/`, then installs and opens `/Applications/HOMEDEV/KatanaWorkbench.app`. Finder and Spotlight can launch that app directly. The installed app shares the existing Application Support library and backups. Release staging remains at `dist/release/KatanaWorkbench.app`; the bundle records version 0.1.0, build 1 and its source Git revision. This local build is not notarized. No Git remote is configured, so delivery commits and release tags remain local until a remote is added.
 
 ## What actually works
 

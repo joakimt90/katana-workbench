@@ -6,6 +6,15 @@ APP_NAME="KatanaWorkbench"
 BUNDLE_ID="com.joakimthomter.katanaworkbench"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_BUNDLE="$ROOT_DIR/dist/$APP_NAME.app"
+CONFIGURATION="debug"
+if [[ "$MODE" == "--install" ]]; then
+    CONFIGURATION="release"
+    APP_BUNDLE="$ROOT_DIR/dist/release/$APP_NAME.app"
+fi
+case "$MODE" in
+    run|--verify|verify|--debug|debug|--logs|logs|--telemetry|telemetry|--install) ;;
+    *) echo "usage: $0 [run|--verify|--debug|--logs|--telemetry|--install]" >&2; exit 2 ;;
+esac
 APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 
@@ -13,8 +22,8 @@ cd "$ROOT_DIR"
 ps -axo pid=,comm= | awk -v binary="$APP_BINARY" '$2 == binary { print $1 }' | while read -r pid; do
     kill "$pid"
 done
-swift build
-BUILD_BINARY="$(swift build --show-bin-path)/$APP_NAME"
+swift build -c "$CONFIGURATION"
+BUILD_BINARY="$(swift build -c "$CONFIGURATION" --show-bin-path)/$APP_NAME"
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
@@ -25,6 +34,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>$APP_NAME</string>
 <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
 <key>CFBundleName</key><string>Katana Workbench</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>KatanaSourceRevision</key><string>$(git rev-parse HEAD)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -40,6 +52,28 @@ open_app() {
 case "$MODE" in
     run)
         open_app
+        ;;
+    --install)
+        INSTALL_ROOT="/Applications/HOMEDEV"
+        INSTALLED_APP="$INSTALL_ROOT/$APP_NAME.app"
+        mkdir -p "$INSTALL_ROOT"
+        if [[ -e "$INSTALLED_APP" ]]; then
+            if [[ -L "$INSTALLED_APP" || ! -d "$INSTALLED_APP/Contents" ]]; then
+                echo "Install target is not a regular app bundle: $INSTALLED_APP" >&2
+                exit 1
+            fi
+            BACKUP_ROOT="/Applications/.HOMEDEV_BACKUPS"
+            mkdir -p "$BACKUP_ROOT"
+            /usr/bin/tar -czf "$BACKUP_ROOT/$APP_NAME-$(date +%Y%m%dT%H%M%S)-$$.tar.gz" -C "$INSTALL_ROOT" "$APP_NAME.app"
+        fi
+        ps -axo pid=,comm= | awk -v debug="$ROOT_DIR/dist/$APP_NAME.app/Contents/MacOS/$APP_NAME" -v installed="$INSTALLED_APP/Contents/MacOS/$APP_NAME" '$2 == debug || $2 == installed { print $1 }' | while read -r pid; do
+            kill "$pid"
+        done
+        /usr/bin/ditto "$APP_BUNDLE" "$INSTALLED_APP"
+        /usr/bin/codesign --verify --deep --strict "$INSTALLED_APP"
+        cmp "$APP_BINARY" "$INSTALLED_APP/Contents/MacOS/$APP_NAME"
+        /usr/bin/open "$INSTALLED_APP"
+        echo "Installed $INSTALLED_APP"
         ;;
     --verify|verify)
         open_app
@@ -58,7 +92,7 @@ case "$MODE" in
         /usr/bin/log stream --info --style compact --predicate "subsystem == \"$BUNDLE_ID\""
         ;;
     *)
-        echo "usage: $0 [run|--verify|--debug|--logs|--telemetry]" >&2
+        echo "usage: $0 [run|--verify|--debug|--logs|--telemetry|--install]" >&2
         exit 2
         ;;
 esac
