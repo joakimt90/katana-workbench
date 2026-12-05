@@ -24,7 +24,13 @@ ps -axo pid=,comm= | awk -v binary="$APP_BINARY" '$2 == binary { print $1 }' | w
 done
 swift build -c "$CONFIGURATION"
 BUILD_BINARY="$(swift build -c "$CONFIGURATION" --show-bin-path)/$APP_NAME"
-mkdir -p "$APP_BUNDLE/Contents/MacOS"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+ICON_SET="$ROOT_DIR/.build/katana-app-icon.iconset"
+ICON_FILE="$APP_BUNDLE/Contents/Resources/KatanaWorkbench.icns"
+if [[ ! -f "$ICON_FILE" || "$ROOT_DIR/script/generate_app_icon.swift" -nt "$ICON_FILE" ]]; then
+    swift "$ROOT_DIR/script/generate_app_icon.swift" "$ICON_SET"
+    /usr/bin/iconutil --convert icns "$ICON_SET" --output "$ICON_FILE"
+fi
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
@@ -34,8 +40,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>$APP_NAME</string>
 <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
 <key>CFBundleName</key><string>Katana Workbench</string>
+<key>CFBundleIconFile</key><string>KatanaWorkbench.icns</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleVersion</key><string>10</string>
 <key>KatanaSourceRevision</key><string>$(git rev-parse HEAD)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

@@ -12,6 +12,10 @@ struct LivesetLibraryView: View {
         var id: Self { self }
     }
 
+    private enum ToneLayout: String {
+        case list, grid
+    }
+
     private struct Tone: Identifiable {
         let item: ImportedLiveset
         let index: Int
@@ -36,6 +40,8 @@ struct LivesetLibraryView: View {
 
     @State private var mode: LibraryMode = .livesets
     @State private var query = ""
+    @State private var categoryFilter: ToneCategory?
+    @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
     @State private var singlesExpanded = false
     @State private var selectedTone: ToneReference?
     @State private var editor: Editor?
@@ -104,35 +110,103 @@ struct LivesetLibraryView: View {
                     .textFieldStyle(.roundedBorder)
             }
             if mode == .tones {
-                let matches = allTones.filter(matchesTone)
-                if matches.isEmpty {
-                    ContentUnavailableView("No matching tones", systemImage: "magnifyingglass")
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 5, pinnedViews: [.sectionHeaders]) {
-                            let grouped = Dictionary(grouping: matches) { library.category(for: $0.item, index: $0.index) }
-                            ForEach(ToneCategory.allCases) { category in
-                                if let tones = grouped[category], !tones.isEmpty {
-                                    Section {
-                                        ForEach(tones) { tone in toneRow(tone, directLoad: true) }
-                                    } header: {
-                                        HStack {
-                                            Text(category.rawValue).font(.headline)
-                                            Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
-                                            Spacer()
+                allTonesView
+            } else {
+                groupedLibrary
+            }
+        }
+    }
+
+    private var allTonesView: some View {
+        let grouped = Dictionary(grouping: allTones.filter(matchesTone)) {
+            library.category(for: $0.item, index: $0.index)
+        }
+        let categories = categoryFilter.map { [$0] } ?? ToneCategory.allCases
+        let count = categories.reduce(0) { $0 + (grouped[$1]?.count ?? 0) }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 5) {
+                        categoryPill("All", category: nil)
+                        ForEach(ToneCategory.allCases) { category in
+                            categoryPill(category.rawValue, category: category)
+                        }
+                    }
+                    .padding(2)
+                }
+                .scrollIndicators(.hidden)
+                Picker("Tone layout", selection: $layout) {
+                    Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list)
+                    Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 70)
+            }
+
+            if count == 0 {
+                ContentUnavailableView("No matching tones", systemImage: "magnifyingglass",
+                                       description: Text("Try a different category or search term."))
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
+                        ForEach(categories) { category in
+                            if let tones = grouped[category], !tones.isEmpty {
+                                Section {
+                                    if layout == .grid {
+                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
+                                            ForEach(tones) { tone in toneTile(tone, category: category) }
                                         }
-                                        .padding(.vertical, 6)
-                                        .background(.regularMaterial)
-                                        .accessibilityAddTraits(.isHeader)
+                                        .padding(.bottom, 8)
+                                    } else {
+                                        ForEach(tones) { tone in toneRow(tone, directLoad: true) }
                                     }
+                                } header: {
+                                    HStack(spacing: 8) {
+                                        Capsule().fill(categoryTint(category)).frame(width: 3, height: 13)
+                                            .accessibilityHidden(true)
+                                        Text(category.rawValue).font(.headline)
+                                        Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
+                                        Spacer()
+                                    }
+                                    .padding(.vertical, 6)
+                                    .background(.regularMaterial)
+                                    .accessibilityAddTraits(.isHeader)
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                groupedLibrary
+                .id(categoryFilter)
             }
+        }
+    }
+
+    private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
+        let selected = categoryFilter == category
+        let tint = category.map(categoryTint) ?? Color.accentColor
+        return Button { categoryFilter = category } label: {
+            Text(title)
+                .font(.caption.weight(selected ? .semibold : .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(tint.opacity(selected ? 0.25 : 0.08), in: Capsule())
+                .overlay { Capsule().strokeBorder(selected ? tint : .clear, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func categoryTint(_ category: ToneCategory) -> Color {
+        switch category {
+        case .distortion: .orange
+        case .fuzz: .purple
+        case .clean: .teal
+        case .ambient: .blue
+        case .octave: .pink
+        case .uncategorized: .secondary
         }
     }
 
@@ -288,7 +362,7 @@ struct LivesetLibraryView: View {
         let selected = !directLoad && selectedTone == tone.reference
         return HStack(spacing: 8) {
             if directLoad {
-                toneLabel(tone, showSource: showSource)
+                toneLabel(tone, showSource: showSource, inline: true)
                 Spacer()
             } else {
                 Button { selectedTone = tone.reference } label: {
@@ -302,41 +376,76 @@ struct LivesetLibraryView: View {
                 Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.accentColor)
             }
             if directLoad {
-                Menu {
-                    let current = library.category(for: tone.item, index: tone.index)
-                    ForEach(ToneCategory.allCases) { category in
-                        Button {
-                            library.setCategories([tone.reference: category])
-                        } label: {
-                            if current == category { Label(category.rawValue, systemImage: "checkmark") }
-                            else { Text(category.rawValue) }
-                        }
-                    }
-                } label: {
-                    Label("Change category", systemImage: "tag")
-                        .labelStyle(.iconOnly)
-                }
-                .fixedSize()
-                .accessibilityLabel("Change category for \(tone.name)")
-                .help("Change category")
-                Button("Load on amp") { loadTone(tone.item, tone.index) }
-                    .disabled(connection.checking)
-                    .accessibilityLabel("Load \(tone.name) on amp")
+                toneActions(tone)
             }
             ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
         }
-        .padding(7)
-        .background(Color.accentColor.opacity(selected ? 0.17 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal, 8)
+        .padding(.vertical, directLoad ? 2 : 7)
+        .background(Color.accentColor.opacity(selected ? 0.17 : active ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 6))
     }
 
-    private func toneLabel(_ tone: Tone, showSource: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(tone.name).fontWeight(.medium)
-            if showSource {
-                Text(library.displayName(for: tone.item)).font(.caption).foregroundStyle(.secondary)
-                    .help(tone.item.filename)
+    private func toneActions(_ tone: Tone) -> some View {
+        Group {
+            Menu {
+                let current = library.category(for: tone.item, index: tone.index)
+                ForEach(ToneCategory.allCases) { category in
+                    Button {
+                        library.setCategories([tone.reference: category])
+                    } label: {
+                        if current == category { Label(category.rawValue, systemImage: "checkmark") }
+                        else { Text(category.rawValue) }
+                    }
+                }
+            } label: {
+                Label("Change category", systemImage: "tag").labelStyle(.iconOnly)
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Change category for \(tone.name)")
+            .help("Change category")
+            Button("Load on amp") { loadTone(tone.item, tone.index) }
+                .disabled(connection.checking)
+                .accessibilityLabel("Load \(tone.name) on amp")
+        }
+        .controlSize(.small)
+    }
+
+    private func toneTile(_ tone: Tone, category: ToneCategory) -> some View {
+        let active = !connection.checking && connection.loadedToneID == tone.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                toneLabel(tone, showSource: true)
+                Spacer(minLength: 4)
+                ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
+            }
+            HStack(spacing: 5) {
+                toneActions(tone)
+                Spacer(minLength: 0)
+                if active {
+                    Label("On amp", systemImage: "speaker.wave.2")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Color.accentColor)
+                        .help("On amp")
+                }
             }
         }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(categoryTint(category).opacity(active ? 0.20 : 0.09), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false) -> some View {
+        let source = library.displayName(for: tone.item)
+        let showName = showSource && source != tone.name
+        let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        return layout {
+            Text(tone.name).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+            if showName {
+                Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .help(tone.item.filename)
     }
 
     private func tones(_ item: ImportedLiveset) -> [Tone] {
