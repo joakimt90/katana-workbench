@@ -8,6 +8,8 @@ final class KatanaProtocolTests: XCTestCase {
         for (name,_,sizes) in KatanaProtocol.specifications { params["UserPatch%"+name] = Array(repeating:"00",count:sizes.last!) }
         params["UserPatch%PatchName"] = Array("TEST METAL      ".utf8).map { String(format:"%02X",$0) }
         params["UserPatch%Patch_1"]![34] = "01"
+        params["UserPatch%Patch_1"]![64] = "0B"
+        params["UserPatch%Patch_1"]![90] = "32"
         params["UserPatch%Status"] = Array(repeating:"00",count:18)
         return try JSONSerialization.data(withJSONObject:["device":"KATANA MkII","data":[[["paramSet":params]]]])
     }
@@ -33,7 +35,12 @@ final class KatanaProtocolTests: XCTestCase {
         let modified = try XCTUnwrap(adapted.first { $0.key == original.key })
         XCTAssertEqual(original.data[34],1)
         XCTAssertEqual(modified.data[34],0)
-        XCTAssertEqual(zip(original.data,modified.data).filter { $0 != $1 }.count,1)
+        XCTAssertEqual(original.data[64],11)
+        XCTAssertEqual(modified.data[64],0)
+        XCTAssertEqual(original.data[90],50)
+        XCTAssertEqual(modified.data[90],50)
+        XCTAssertTrue(KatanaProtocol.katana50Patch1Padding.allSatisfy { modified.data[$0] == 0 })
+        XCTAssertEqual(zip(original.data,modified.data).filter { $0 != $1 }.count,2)
         XCTAssertThrowsError(try KatanaProtocol.blocks(from:data,tone:1))
         var root = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
         root["device"] = "KATANA Gen3"

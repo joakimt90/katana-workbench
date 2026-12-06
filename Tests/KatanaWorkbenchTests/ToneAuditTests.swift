@@ -50,9 +50,8 @@ final class ToneAuditTests: XCTestCase {
         rejectedBytes[5] = 23
         rejectedBytes[34] = 1
         let rejected = group("Rejected", rejectedBytes)
-        var rejectedDeviceBytes = rejectedBytes
-        rejectedDeviceBytes[34] = 0
-        let wire = PatchAuditMemory(blocks: [patch0, originalPatch1], rejectedHashes: [ToneFileAudit.digest(rejectedDeviceBytes)])
+        let rejectedDeviceBlock = KatanaProtocol.adaptedFor50([rejected.block])[0]
+        let wire = PatchAuditMemory(blocks: [patch0, originalPatch1], rejectedHashes: [ToneFileAudit.digest(rejectedDeviceBlock.data)])
         var progress: [Int] = []
 
         let records = try AmpConnection.applyPatch1Audit([accepted, rejected], original: [patch0, originalPatch1],
