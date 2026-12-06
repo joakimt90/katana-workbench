@@ -107,7 +107,7 @@ struct ConnectionSetupView: View {
             Text("\(number)")
                 .font(.caption.bold())
                 .frame(width: 20, height: 20)
-                .background(Color.accentColor.opacity(0.16), in: Circle())
+                .background(Color.brandOrange.opacity(0.16), in: Circle())
             Text(text).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)

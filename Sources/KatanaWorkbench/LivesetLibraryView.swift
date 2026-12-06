@@ -387,7 +387,7 @@ struct LivesetLibraryView: View {
 
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
-        let tint = category.map(\.tint) ?? Color.accentColor
+        let tint = category.map(\.tint) ?? Color.secondary
         return Button {
             categoryFilter = category
             sourceFilter = nil
@@ -453,7 +453,7 @@ struct LivesetLibraryView: View {
     private func livesetRow(_ item: ImportedLiveset) -> some View {
         HStack(spacing: 8) {
             libraryRow(library.displayName(for: item), count: tones(item).count, icon: "waveform",
-                       tint: .accentColor, target: .liveset(item.id), origin: item.origin)
+                       tint: .brandOrange, target: .liveset(item.id), origin: item.origin)
                 .help(item.filename)
             let favorite = library.favoriteIDs.contains("liveset:" + item.id)
             Button { library.toggleFavorite("liveset:" + item.id) } label: {
@@ -566,16 +566,16 @@ struct LivesetLibraryView: View {
             toneLabel(tone, showSource: showSource, inline: true)
             Spacer()
             if active {
-                Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.accentColor)
+                Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.brandOrange)
             }
             toneActions(tone)
             ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .background(Color.accentColor.opacity(active ? 0.12 : cursor == tone.id ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.brandOrange.opacity(active ? 0.12 : cursor == tone.id ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .leading) {
-            if cursor == tone.id { Capsule().fill(Color.accentColor).frame(width: 3).padding(.vertical, 3) }
+            if cursor == tone.id { Capsule().fill(Color.brandOrange).frame(width: 3).padding(.vertical, 3) }
         }
     }
 
@@ -674,7 +674,7 @@ struct LivesetLibraryView: View {
                 if active {
                     Label("On amp", systemImage: "speaker.wave.2")
                         .labelStyle(.iconOnly)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.brandOrange)
                         .help("On amp")
                 }
             }
@@ -1061,19 +1061,20 @@ private struct ToneKeyMonitor: NSViewRepresentable {
 }
 
 extension ToneCategory {
+    /// Owner-approved rule-safe palette (6 Dec 2026): no red, orange or blue-family hues.
     var tint: Color {
         switch self {
-        case .metal: .red
-        case .distortion: .orange
-        case .overdrive: .indigo
-        case .fuzz: .purple
-        case .clean: .teal
-        case .ambient: .blue
-        case .delay: .cyan
-        case .reverb: .blue
-        case .modulation: .mint
-        case .synth: .purple
-        case .octave: .pink
+        case .metal: Color(hex: 0x58595B)
+        case .distortion: Color(hex: 0xFF2D55)
+        case .overdrive: Color(hex: 0xFFCC00)
+        case .fuzz: Color(hex: 0xAF52DE)
+        case .clean: Color(hex: 0x28CD41)
+        case .ambient: Color(hex: 0x8E8E93)
+        case .delay: Color(hex: 0x7D53C6)
+        case .reverb: Color(hex: 0xA2845E)
+        case .modulation: Color(hex: 0xA7C94F)
+        case .synth: Color(hex: 0xC7A0F5)
+        case .octave: Color(hex: 0xFF9EBD)
         case .uncategorized: .secondary
         }
     }

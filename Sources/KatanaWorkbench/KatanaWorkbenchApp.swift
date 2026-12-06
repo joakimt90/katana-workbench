@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.26"
+    static let version = "1.27"
     static var ticker: String { "v" + version }
     static var windowTitle: String { "KatanaWorkbench " + ticker }
 }

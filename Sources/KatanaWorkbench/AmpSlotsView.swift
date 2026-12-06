@@ -134,7 +134,7 @@ struct AmpSlotsView: View {
             Text(letter)
                 .font(.caption.bold())
                 .frame(width: 22, height: 22)
-                .background(Color.accentColor.opacity(0.18), in: Circle())
+                .background(Color.brandOrange.opacity(0.18), in: Circle())
             Text(action).font(.caption.weight(.medium))
         }
         .padding(.horizontal, 9)
@@ -285,7 +285,7 @@ struct SlotSaveSheet: View {
 
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
-        let tint = category.map(\.tint) ?? Color.accentColor
+        let tint = category.map(\.tint) ?? Color.secondary
         return Button { categoryFilter = category } label: {
             Text(title)
                 .font(.caption.weight(selected ? .semibold : .medium))
