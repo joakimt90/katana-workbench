@@ -31,6 +31,19 @@ final class OverdriveAndKeysTests: XCTestCase {
                        [.overdrive, .uncategorized, .uncategorized, .overdrive, .distortion, .uncategorized])
     }
 
+    func testNewEffectCategoriesAndOptionalTagsRoundTripWithoutChangingLegacyValues() throws {
+        let indexData = Data(#"{"livesets":[],"toneCategories":{"old":"Metal"},"suggestedCategories":{"old":"Distortion"},"suggestedTags":{"old":["Metal"]},"toneTags":{"new":["Doom","Ambient"]}}"#.utf8)
+        let index = try JSONDecoder().decode(LibraryIndex.self, from: indexData)
+        XCTAssertEqual(index.toneCategories["old"], .metal)
+        XCTAssertEqual(index.suggestedCategories["old"], .distortion)
+        XCTAssertEqual(index.suggestedTags["old"], ["Metal"])
+        XCTAssertEqual(index.toneTags["new"], ["Doom", "Ambient"])
+        XCTAssertEqual(ToneCategory.primaryCases, [.distortion, .overdrive, .fuzz, .clean, .delay, .reverb, .modulation, .synth, .octave, .uncategorized])
+        let roundTrip = try JSONDecoder().decode(LibraryIndex.self, from: JSONEncoder().encode(index))
+        XCTAssertEqual(roundTrip.toneTags, index.toneTags)
+        XCTAssertEqual(roundTrip.toneCategories["old"], .metal)
+    }
+
     func testArrowKeysStartOnTheFirstToneAndStopAtTheEnds() {
         let ids = ["a", "b", "c"]
         XCTAssertNil(ToneKeys.moved(current: nil, over: [], downward: true), "no rows, no cursor")

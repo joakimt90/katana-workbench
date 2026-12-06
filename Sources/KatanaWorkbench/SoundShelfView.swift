@@ -361,7 +361,7 @@ struct ToneFavoriteButton: View {
 extension SoundStyle {
     var category: ToneCategory {
         switch self {
-        case .metal: .metal
+        case .metal: .distortion
         case .fuzz: .fuzz
         case .distortion: .distortion
         }

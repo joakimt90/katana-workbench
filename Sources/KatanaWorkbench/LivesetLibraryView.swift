@@ -43,6 +43,7 @@ struct LivesetLibraryView: View {
     @State private var mode: LibraryMode = .livesets
     @State private var query = ""
     @State private var categoryFilter: ToneCategory?
+    @State private var tagFilter: String?
     @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
     @State private var singlesExpanded = false
@@ -82,9 +83,15 @@ struct LivesetLibraryView: View {
         }.map(\.item.id))
         return library.sortedLivesets().filter { ids.contains($0.id) }
     }
-    private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.allCases }
+    private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.primaryCases + [.metal, .ambient] }
     private var visibleToneCount: Int {
         shownCategories.reduce(0) { $0 + (groupedTones[$1]?.count ?? 0) }
+    }
+    private var tonesNeedingClassificationReview: Int {
+        allTones.filter { tone in
+            !library.hasExplicitCategory(for: tone.item, index: tone.index) ||
+            library.suggestedCategories[tone.id] != nil
+        }.count
     }
 
     var body: some View {
@@ -267,11 +274,20 @@ struct LivesetLibraryView: View {
                 .padding(9)
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
+            if mode == .tones && tonesNeedingClassificationReview > 0 {
+                Label("\(tonesNeedingClassificationReview) category suggestions to review · use each tone’s category menu to accept or change", systemImage: "tag")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+            }
             HStack(spacing: 10) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
                         categoryPill("All", category: nil)
-                        ForEach(ToneCategory.allCases) { category in
+                        ForEach(ToneCategory.primaryCases) { category in
                             categoryPill(category.title, category: category)
                         }
                     }
@@ -279,6 +295,17 @@ struct LivesetLibraryView: View {
                 }
                 .scrollIndicators(.hidden)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Button("All tags") { tagFilter = nil }
+                    Divider()
+                    ForEach(ToneTag.allCases, id: \.self) { tag in
+                        Button(tag.rawValue) { tagFilter = tagFilter == tag.rawValue ? nil : tag.rawValue }
+                    }
+                } label: {
+                    Label(tagFilter ?? "Tags", systemImage: "number")
+                }
+                .controlSize(.small)
+                .help("Filter by optional tags")
                 Menu {
                     Button("All sources") { sourceFilter = nil }
                     if !sourceLivesets.isEmpty { Divider() }
@@ -548,7 +575,18 @@ struct LivesetLibraryView: View {
         Group {
             Menu {
                 let current = library.category(for: tone.item, index: tone.index)
-                ForEach(ToneCategory.allCases) { category in
+                if let suggestion = library.suggestedCategories[tone.id] ?? current.legacySuggestion {
+                    Button("Accept suggestion: \(suggestion.title) + \((library.suggestedTags[tone.id] ?? (current == .metal ? ["Metal"] : ["Ambient"])).joined(separator: ", "))") {
+                        _ = library.confirmClassification(for: tone.reference)
+                    }
+                    Divider()
+                } else if !library.hasExplicitCategory(for: tone.item, index: tone.index) {
+                    Button("Accept suggestion: \(current.title)") {
+                        _ = library.confirmClassification(for: tone.reference)
+                    }
+                    Divider()
+                }
+                ForEach(ToneCategory.primaryCases) { category in
                     Button {
                         library.setCategories([tone.reference: category])
                     } label: {
@@ -563,6 +601,31 @@ struct LivesetLibraryView: View {
             .fixedSize()
             .accessibilityLabel("Change category for \(tone.name)")
             .help("Change tone category")
+
+            Menu {
+                let currentTags = Set(library.tags(for: tone.item, index: tone.index).map { $0.lowercased() })
+                ForEach(ToneTag.allCases, id: \.self) { tag in
+                    let tagName = tag.rawValue
+                    Button {
+                        var updated = library.tags(for: tone.item, index: tone.index)
+                        if currentTags.contains(tagName.lowercased()) {
+                            updated.removeAll { $0.caseInsensitiveCompare(tagName) == .orderedSame }
+                        } else {
+                            updated.append(tagName)
+                        }
+                        _ = library.setTags(updated, for: tone.reference)
+                    } label: {
+                        if currentTags.contains(tagName.lowercased()) { Label(tagName, systemImage: "checkmark") }
+                        else { Text(tagName) }
+                    }
+                }
+            } label: {
+                Label("Edit tags", systemImage: "number").labelStyle(.iconOnly)
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Edit tags for \(tone.name)")
+            .help("Add or remove descriptive tags")
 
             Menu {
                 Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }
@@ -622,6 +685,11 @@ struct LivesetLibraryView: View {
             if let origin = tone.item.origin {
                 OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index))
             }
+            ForEach(Array(library.tags(for: tone.item, index: tone.index).prefix(2)), id: \.self) { tag in
+                Text(tag).font(.caption2).foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
+            }
             if showName {
                 Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -643,9 +711,11 @@ struct LivesetLibraryView: View {
     private func matchesTone(_ tone: Tone) -> Bool {
         let category = library.category(for: tone.item, index: tone.index)
         let sourceMatches = sourceFilter == nil || tone.item.id == sourceFilter
-        let termMatches = term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue]
+        let tags = library.tags(for: tone.item, index: tone.index)
+        let tagMatches = tagFilter == nil || tags.contains { $0.caseInsensitiveCompare(tagFilter!) == .orderedSame }
+        let termMatches = term.isEmpty || ([tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue] + tags)
             .contains { $0.localizedCaseInsensitiveContains(term) }
-        return sourceMatches && termMatches
+        return sourceMatches && tagMatches && termMatches
     }
 
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
@@ -985,6 +1055,10 @@ extension ToneCategory {
         case .fuzz: .purple
         case .clean: .teal
         case .ambient: .blue
+        case .delay: .cyan
+        case .reverb: .blue
+        case .modulation: .mint
+        case .synth: .purple
         case .octave: .pink
         case .uncategorized: .secondary
         }

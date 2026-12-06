@@ -77,7 +77,7 @@ final class LibraryTests: XCTestCase {
         let mixed = ImportedLiveset(id: "mixed", filename: "Metal and Fuzz.tsl", device: "KATANA MkII",
                                     toneNames: ["CLEAN", "Oct Fuzz", "Mystery", "Shimmer Delay"], importedAt: Date())
         XCTAssertEqual(mixed.toneNames.indices.map { ToneCategory.suggested(for: mixed, index: $0) },
-                       [.clean, .octave, .uncategorized, .ambient])
+                       [.clean, .octave, .uncategorized, .delay])
         let octaveSet = ImportedLiveset(id: "octave", filename: "octavefuzznumbertwo.tsl", device: "KATANA MkII",
                                          toneNames: ["royal blud", "royal blud 2"], importedAt: Date())
         XCTAssertEqual(ToneCategory.suggested(for: octaveSet, index: 0), .octave)
@@ -204,6 +204,12 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(reopened.collections, [ToneCollection(id: id, name: "Practice", tones: [second, first])])
         XCTAssertEqual(reopened.source(for: second)?.toneNames[1], "B")
         XCTAssertEqual(reopened.category(for: restored, index: 1), .ambient)
+        XCTAssertEqual(reopened.suggestedCategories[restored.toneID(at: 1)], .reverb)
+        XCTAssertTrue(reopened.confirmClassification(for: second))
+        XCTAssertEqual(reopened.category(for: restored, index: 1), .reverb)
+        XCTAssertEqual(reopened.tags(for: restored, index: 1), ["Ambient"])
+        XCTAssertTrue(reopened.setTags(["Doom", "doom", " Shoegaze "], for: second))
+        XCTAssertEqual(LibraryStore(folder: destination).tags(for: restored, index: 1), ["Doom", "Shoegaze"])
         XCTAssertTrue(reopened.favoriteIDs.contains(restored.toneID(at: 1)))
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(reopened.originalURL(for: restored))), bytes)
         XCTAssertTrue(reopened.removeCollection(id: id))
@@ -450,19 +456,19 @@ final class LibraryTests: XCTestCase {
     }
 
     func testMetalIsItsOwnStoredCategoryAndOnlyDisplayTitlesChange() throws {
-        XCTAssertEqual(ToneCategory.allCases.first, .metal)
-        XCTAssertEqual(ToneCategory(rawValue: "Reverb & Delay")?.title, "Ambient")
+        XCTAssertTrue(ToneCategory.primaryCases.contains(.delay))
+        XCTAssertEqual(ToneCategory(rawValue: "Reverb & Delay")?.title, "Ambient · review")
         XCTAssertEqual(ToneCategory(rawValue: "Octave & Pitch")?.title, "Octave")
         let stored = try JSONDecoder().decode([ToneCategory].self, from: Data(#"["Distortion","Reverb & Delay","Fuzz","Clean","Octave & Pitch","Metal"]"#.utf8))
         XCTAssertEqual(stored, [.distortion, .ambient, .fuzz, .clean, .octave, .metal])
         let item = ImportedLiveset(id: "x", filename: "High Gain Tones.tsl", device: "KATANA MkII",
                                    toneNames: ["METAL DRIVE", "5150", "Plexi Distortion", "High gain rock"], importedAt: Date())
-        XCTAssertEqual(item.toneNames.indices.map { ToneCategory.suggested(for: item, index: $0) }, [.metal, .metal, .distortion, .distortion])
+        XCTAssertEqual(item.toneNames.indices.map { ToneCategory.suggested(for: item, index: $0) }, [.distortion, .distortion, .distortion, .distortion])
     }
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
         XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.22")
+        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.23")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")

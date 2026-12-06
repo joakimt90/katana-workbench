@@ -12,6 +12,9 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var displayNames: [String: String] = [:]
     @Published private(set) var collections: [ToneCollection] = []
     @Published private(set) var toneCategories: [String: ToneCategory] = [:]
+    @Published private(set) var toneTags: [String: [String]] = [:]
+    @Published private(set) var suggestedCategories: [String: ToneCategory] = [:]
+    @Published private(set) var suggestedTags: [String: [String]] = [:]
     @Published private(set) var hiddenLivesetIDs: Set<String> = []
     @Published private(set) var hiddenToneIDs: Set<String> = []
     @Published private(set) var shownFailedToneIDs: Set<String> = []
@@ -41,6 +44,19 @@ final class LibraryStore: ObservableObject {
                 displayNames = index.displayNames
                 collections = index.collections
                 toneCategories = index.toneCategories
+                toneTags = index.toneTags
+                suggestedCategories = index.suggestedCategories
+                suggestedTags = index.suggestedTags
+                for item in livesets {
+                    for index in item.toneNames.indices {
+                        let id = item.toneID(at: index)
+                        guard let legacy = toneCategories[id], let fallback = legacy.legacySuggestion,
+                              suggestedCategories[id] == nil else { continue }
+                        let fromPresetName = ToneCategory.suggested(for: item, index: index)
+                        suggestedCategories[id] = fromPresetName == .uncategorized ? fallback : fromPresetName
+                        suggestedTags[id] = [legacy == .metal ? ToneTag.metal.rawValue : ToneTag.ambient.rawValue]
+                    }
+                }
                 hiddenLivesetIDs = index.hiddenLivesetIDs
                 hiddenToneIDs = index.hiddenToneIDs
                 shownFailedToneIDs = index.shownFailedToneIDs
@@ -404,6 +420,67 @@ final class LibraryStore: ObservableObject {
         toneCategories[item.toneID(at: index)] ?? ToneCategory.suggested(for: item, index: index)
     }
 
+    func tags(for item: ImportedLiveset, index: Int) -> [String] {
+        toneTags[item.toneID(at: index)] ?? []
+    }
+
+    func hasExplicitCategory(for item: ImportedLiveset, index: Int) -> Bool {
+        toneCategories[item.toneID(at: index)] != nil
+    }
+
+    @discardableResult
+    func confirmClassification(for reference: ToneReference) -> Bool {
+        guard let item = source(for: reference) else { return false }
+        let id = item.toneID(at: reference.index)
+        let category = suggestedCategories[id] ?? toneCategories[id]?.legacySuggestion ?? ToneCategory.suggested(for: item, index: reference.index)
+        var categories = toneCategories
+        var tags = toneTags
+        categories[id] = category
+        let legacyTag = toneCategories[id] == .metal ? [ToneTag.metal.rawValue] : toneCategories[id] == .ambient ? [ToneTag.ambient.rawValue] : []
+        tags[id] = Self.normalizedTags((tags[id] ?? []) + (suggestedTags[id] ?? legacyTag))
+        var categorySuggestions = suggestedCategories
+        var tagSuggestions = suggestedTags
+        categorySuggestions.removeValue(forKey: id)
+        tagSuggestions.removeValue(forKey: id)
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                categories: categories, tags: tags, categorySuggestions: categorySuggestions, tagSuggestions: tagSuggestions)
+            toneCategories = categories
+            toneTags = tags
+            suggestedCategories = categorySuggestions
+            suggestedTags = tagSuggestions
+            return true
+        } catch {
+            errorMessage = "Could not save tone classification: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @discardableResult
+    func setTags(_ values: [String], for reference: ToneReference) -> Bool {
+        guard let item = source(for: reference) else { return false }
+        var updated = toneTags
+        let id = item.toneID(at: reference.index)
+        updated[id] = Self.normalizedTags(values)
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, tags: updated)
+            toneTags = updated
+            return true
+        } catch {
+            errorMessage = "Could not save tone tags: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private static func normalizedTags(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { value in
+            let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tag.isEmpty, seen.insert(tag.lowercased()).inserted else { return nil }
+            return tag
+        }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
     @discardableResult
     func setCategories(_ changes: [ToneReference: ToneCategory], onlyUnset: Bool = false) -> Bool {
         guard canWrite else {
@@ -411,15 +488,22 @@ final class LibraryStore: ObservableObject {
             return false
         }
         var updated = toneCategories
+        var categorySuggestions = suggestedCategories
+        var tagSuggestions = suggestedTags
         for (reference, category) in changes {
             guard let item = source(for: reference) else { continue }
             let id = item.toneID(at: reference.index)
             if !onlyUnset || updated[id] == nil { updated[id] = category }
+            categorySuggestions.removeValue(forKey: id)
+            tagSuggestions.removeValue(forKey: id)
         }
-        guard updated != toneCategories else { return true }
+        guard updated != toneCategories || categorySuggestions != suggestedCategories || tagSuggestions != suggestedTags else { return true }
         do {
-            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, categories: updated)
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                categories: updated, categorySuggestions: categorySuggestions, tagSuggestions: tagSuggestions)
             toneCategories = updated
+            suggestedCategories = categorySuggestions
+            suggestedTags = tagSuggestions
             return true
         } catch {
             errorMessage = "Could not save tone categories: \(error.localizedDescription)"
@@ -430,6 +514,9 @@ final class LibraryStore: ObservableObject {
     private func saveIndex(livesets: [ImportedLiveset], favoriteIDs: Set<String>, sampleFiles: [String: String],
                            names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil,
                            categories: [String: ToneCategory]? = nil,
+                           tags: [String: [String]]? = nil,
+                           categorySuggestions: [String: ToneCategory]? = nil,
+                           tagSuggestions: [String: [String]]? = nil,
                            hiddenLivesets: Set<String>? = nil, hiddenTones: Set<String>? = nil,
                            shownFailedTones: Set<String>? = nil,
                            importFailures: [FailedImport]? = nil,
@@ -438,6 +525,8 @@ final class LibraryStore: ObservableObject {
         try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
             displayNames: names ?? displayNames, collections: savedCollections ?? collections,
             toneCategories: categories ?? toneCategories,
+            toneTags: tags ?? toneTags, suggestedCategories: categorySuggestions ?? suggestedCategories,
+            suggestedTags: tagSuggestions ?? suggestedTags,
             hiddenLivesetIDs: hiddenLivesets ?? hiddenLivesetIDs, hiddenToneIDs: hiddenTones ?? hiddenToneIDs,
             shownFailedToneIDs: shownFailedTones ?? shownFailedToneIDs,
             failedImports: importFailures ?? failedImports,

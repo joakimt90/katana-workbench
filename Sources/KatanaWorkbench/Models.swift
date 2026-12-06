@@ -108,21 +108,38 @@ struct FullToneAuditRecord: Codable, Equatable, Identifiable {
 }
 
 enum ToneCategory: String, Codable, CaseIterable, Identifiable {
+    // Legacy stored values remain decodable so existing library indexes survive migration.
     case metal = "Metal"
     case distortion = "Distortion"
     case overdrive = "Overdrive"
     case fuzz = "Fuzz"
     case clean = "Clean"
     case ambient = "Reverb & Delay"
+    case delay = "Delay"
+    case reverb = "Reverb"
+    case modulation = "Modulation"
+    case synth = "Synth"
     case octave = "Octave & Pitch"
     case uncategorized = "Uncategorized"
 
     var id: Self { self }
+    static var primaryCases: [Self] {
+        [.distortion, .overdrive, .fuzz, .clean, .delay, .reverb, .modulation, .synth, .octave, .uncategorized]
+    }
     var title: String {
         switch self {
-        case .ambient: "Ambient"
+        case .ambient: "Ambient · review"
+        case .metal: "Metal · review"
         case .octave: "Octave"
         default: rawValue
+        }
+    }
+
+    var legacySuggestion: Self? {
+        switch self {
+        case .metal: .distortion
+        case .ambient: .reverb
+        default: nil
         }
     }
 
@@ -134,11 +151,14 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
                 fragments.contains { fragment in words.contains { $0.hasPrefix(fragment) } }
             }
             if has(["octav", "octafuzz", "harmonist", "pitch"]) || words.contains("oct") { return .octave }
-            if has(["shimmer", "ambient", "ethereal", "reverb", "delay"]) { return .ambient }
+            if has(["delay", "echo", "slapback"]) { return .delay }
+            if has(["shimmer", "ambient", "ethereal", "reverb"]) { return .reverb }
+            if has(["chorus", "phaser", "flanger", "tremolo", "vibrato"]) { return .modulation }
+            if has(["synth", "synthesizer"]) { return .synth }
             if has(["fuzz", "fuuuuzz", "muff", "chainsaw"]) { return .fuzz }
             if has(["clean", "jazz", "funk"]) || words.contains(where: { $0.contains("clean") }) { return .clean }
             if has(["metal", "chug", "thrash", "downtun", "moderndowntun", "rectifier", "5150", "6505"]) ||
-                label.localizedCaseInsensitiveContains("heavy metal") { return .metal }
+                label.localizedCaseInsensitiveContains("heavy metal") { return .distortion }
             if has(["overdrive"]) || label.localizedCaseInsensitiveContains("over drive") { return .overdrive }
             if has(["distort", "highgain", "growl"]) || label.localizedCaseInsensitiveContains("high gain") { return .distortion }
             return nil
@@ -150,6 +170,18 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum ToneTag: String, CaseIterable {
+    case metal = "Metal"
+    case ambient = "Ambient"
+    case doom = "Doom"
+    case shoegaze = "Shoegaze"
+    case ethereal = "Ethereal"
+    case octave = "Octave"
+    case cinematic = "Cinematic"
+    case vintage = "Vintage"
+    case experimental = "Experimental"
+}
+
 struct LibraryIndex: Codable {
     var livesets: [ImportedLiveset] = []
     var favoriteIDs: Set<String> = []
@@ -158,6 +190,9 @@ struct LibraryIndex: Codable {
     var displayNames: [String: String] = [:]
     var collections: [ToneCollection] = []
     var toneCategories: [String: ToneCategory] = [:]
+    var toneTags: [String: [String]] = [:]
+    var suggestedCategories: [String: ToneCategory] = [:]
+    var suggestedTags: [String: [String]] = [:]
     var hiddenLivesetIDs: Set<String> = []
     var hiddenToneIDs: Set<String> = []
     var shownFailedToneIDs: Set<String> = []
@@ -166,12 +201,13 @@ struct LibraryIndex: Codable {
     var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
 
     enum CodingKeys: String, CodingKey {
-        case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories
+        case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories, toneTags, suggestedCategories, suggestedTags
         case hiddenLivesetIDs, hiddenToneIDs, shownFailedToneIDs, failedImports, patch1AuditRecords, fullToneAuditRecords
     }
 
     init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
          displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:],
+         toneTags: [String: [String]] = [:], suggestedCategories: [String: ToneCategory] = [:], suggestedTags: [String: [String]] = [:],
          hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], shownFailedToneIDs: Set<String> = [], failedImports: [FailedImport] = [],
          patch1AuditRecords: [String: Patch1AuditRecord] = [:], fullToneAuditRecords: [String: FullToneAuditRecord] = [:]) {
         self.livesets = livesets
@@ -180,6 +216,9 @@ struct LibraryIndex: Codable {
         self.displayNames = displayNames
         self.collections = collections
         self.toneCategories = toneCategories
+        self.toneTags = toneTags
+        self.suggestedCategories = suggestedCategories
+        self.suggestedTags = suggestedTags
         self.hiddenLivesetIDs = hiddenLivesetIDs
         self.hiddenToneIDs = hiddenToneIDs
         self.shownFailedToneIDs = shownFailedToneIDs
@@ -196,6 +235,9 @@ struct LibraryIndex: Codable {
         displayNames = try container.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
         collections = try container.decodeIfPresent([ToneCollection].self, forKey: .collections) ?? []
         toneCategories = try container.decodeIfPresent([String: ToneCategory].self, forKey: .toneCategories) ?? [:]
+        toneTags = try container.decodeIfPresent([String: [String]].self, forKey: .toneTags) ?? [:]
+        suggestedCategories = try container.decodeIfPresent([String: ToneCategory].self, forKey: .suggestedCategories) ?? [:]
+        suggestedTags = try container.decodeIfPresent([String: [String]].self, forKey: .suggestedTags) ?? [:]
         hiddenLivesetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenLivesetIDs) ?? []
         hiddenToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenToneIDs) ?? []
         shownFailedToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .shownFailedToneIDs) ?? []

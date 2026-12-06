@@ -250,7 +250,7 @@ struct SlotSaveSheet: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 5) {
                     categoryPill("All", category: nil)
-                    ForEach(ToneCategory.allCases) { category in
+                    ForEach(ToneCategory.primaryCases) { category in
                         categoryPill(category.title, category: category)
                     }
                 }
