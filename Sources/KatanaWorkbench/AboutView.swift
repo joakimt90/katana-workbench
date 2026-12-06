@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct AboutView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -12,6 +13,20 @@ struct AboutView: View {
         }
         .padding(28)
         .frame(width: 320)
+        .background(NotRestorable())
+    }
+}
+
+/// Stops macOS from reopening the About window at the next launch.
+private struct NotRestorable: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Anchor() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.isRestorable = false
+        }
     }
 }
 
