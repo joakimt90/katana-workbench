@@ -20,7 +20,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            List {
                 sidebarHeading("Sound library")
                 sidebarLink("Livesets", systemImage: "books.vertical", tint: .brandOrange, tag: "shelf:livesets")
                 sidebarLink("Discover", systemImage: "sparkle.magnifyingglass", tint: .gray, tag: "shelf:discover")
@@ -222,9 +222,20 @@ struct ContentView: View {
     }
 
     private func sidebarLink(_ title: String, systemImage: String, tint: Color, tag: String) -> some View {
-        Label { Text(title).font(.body) } icon: { Image(systemName: systemImage).foregroundStyle(tint) }
-            .tag(tag)
-            .accessibilityLabel(title)
+        let selected = selection == tag
+        return Button {
+            selection = tag
+        } label: {
+            Label {
+                Text(title).font(.body).foregroundStyle(selected ? Color.brandOrange : Color.primary)
+            } icon: {
+                Image(systemName: systemImage).foregroundStyle(tint)
+            }
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(selected ? Color.brandOrange.opacity(0.14) : Color.clear)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Opens the save sheet for a library tone. Choosing here sends nothing to the amp.
