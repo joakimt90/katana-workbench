@@ -49,26 +49,33 @@ struct ContentView: View {
                     HStack {
                         Text("NOW PLAYING").font(.caption.weight(.semibold))
                     }
-                    Text(connection.currentName ?? connection.stateLine)
+                    Text(connection.currentName ?? "No tone verified")
                         .font(.callout.weight(.semibold)).lineLimit(1).help(connection.currentName ?? connection.stateLine)
                     HStack(spacing: 6) {
-                        Circle().fill(connection.currentName == nil ? Color.gray : Color.green).frame(width: 7, height: 7)
-                        Text(connection.stateLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Circle().fill(connection.currentName == nil ? Color.orange : Color.green).frame(width: 7, height: 7)
+                        Text(connection.checking ? "Connecting…" : connection.currentName == nil ? "Disconnected" : "Connected")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help(connection.stateLine)
                     }
                     Divider()
                     Text("ON YOUR KATANA").font(.caption.weight(.semibold))
-                    ForEach(AmpSlot.displayOrder) { slot in
-                        HStack(spacing: 6) {
-                            Text(slot.title).foregroundStyle(.secondary)
-                            Spacer(minLength: 3)
-                            Text(connection.slotNames[slot] ?? "Not read").lineLimit(1).truncationMode(.tail)
+                    if connection.slotNames.isEmpty {
+                        Text("Slots not read").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(AmpSlot.displayOrder) { slot in
+                            HStack(spacing: 6) {
+                                Text(slot.title).foregroundStyle(.secondary)
+                                Spacer(minLength: 3)
+                                Text(connection.slotNames[slot] ?? "Not read").lineLimit(1).truncationMode(.tail)
+                            }
+                            .font(.callout)
                         }
-                        .font(.callout)
                     }
                     HStack {
                         if connection.slotNames.isEmpty {
                             Button("Read slots") { connection.readSlots() }
                                 .disabled(connection.checking || connection.currentName == nil)
+                                .help(connection.currentName == nil ? "Connect amp to enable" : "Read the four saved channel names")
                         }
                         Spacer()
                         Button("Manage slots →") { selection = "amp:setup" }
@@ -83,36 +90,42 @@ struct ContentView: View {
             .navigationTitle("Katana Workbench")
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .confirmationAction) {
                     if connection.checking, let label = connection.operationLabel {
                         ProgressView().controlSize(.small)
                         Text(label).font(.caption).lineLimit(1)
                     }
-                    Button {
-                        connection.restore()
-                    } label: {
-                        Label(connection.restoreName.map { "Restore \($0)" } ?? "Restore previous tone", systemImage: "arrow.uturn.backward")
+                    if connection.restoreURL != nil {
+                        Button {
+                            connection.restore()
+                        } label: {
+                            Label("Restore previous", systemImage: "arrow.uturn.backward")
+                        }
+                        .disabled(connection.currentName == nil || connection.checking)
+                        .help(connection.currentName == nil ? "Connect amp to enable" : "Restore previous tone, including volume")
                     }
-                    .disabled(connection.currentName == nil || connection.restoreURL == nil || connection.checking)
-                    .help("Restore previous tone, including volume")
+                    Button {
+                        connection.keepVolume.toggle()
+                    } label: {
+                        Label("Keep volume", systemImage: connection.keepVolume ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
+                        .disabled(connection.checking)
+                        .help("Preserve channel volume when loading a preset. Gain and effects can still change loudness.")
+                        .accessibilityLabel("Keep volume")
+                        .accessibilityValue(connection.keepVolume ? "On" : "Off")
+                        .accessibilityAddTraits(connection.keepVolume ? .isSelected : [])
                     Menu {
-                        Toggle("Keep volume", isOn: $connection.keepVolume)
-                            .disabled(connection.checking)
                         Toggle("Quiet load", isOn: $connection.quietLoad)
                             .disabled(connection.checking)
                         Divider()
                         Button("Check amp") { connection.check() }.disabled(connection.checking)
                         Button("Connection details") { selection = "amp:connect" }
                     } label: { Image(systemName: "ellipsis.circle") }
-                }
-                ToolbarItem {
-                    Button { library.showImportPanel() } label: {
-                        Label("Import .tsl", systemImage: "square.and.arrow.down")
-                    }
-                    .help("Import a BOSS Tone Studio liveset")
+                        .help("More amp actions: quiet load, check amp, and connection details")
+                        .accessibilityLabel("More amp actions")
                 }
                 ToolbarItem(placement: .navigation) {
-                    Text(Release.ticker).font(.headline).foregroundStyle(.red)
+                    Text(Release.ticker).font(.headline).foregroundStyle(.secondary)
                         .accessibilityLabel("Version \(Release.version)")
                 }
             }
@@ -140,7 +153,6 @@ struct ContentView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(SidebarToggleHider())
         .task { connection.startMonitoring() }
         .sheet(item: $handoff) { item in
             toneStudioHandoff(item)
@@ -264,101 +276,5 @@ struct ContentView: View {
         }
         .padding(24)
         .frame(width: 590)
-    }
-}
-
-
-    /// Takes the automatic "Hide Sidebar" button out of the window toolbar. This small sidebar is
-    /// always needed, and SwiftUI's own `toolbar(removing: .sidebarToggle)` has no effect on this macOS.
-    private struct SidebarToggleHider: NSViewRepresentable {
-        func makeNSView(context: Context) -> Watcher { Watcher() }
-        func updateNSView(_ nsView: Watcher, context: Context) { nsView.applyLater() }
-
-        final class Watcher: NSView {
-            private static let toggles: Set<NSToolbarItem.Identifier> = [
-                NSToolbarItem.Identifier("NSToolbarToggleSidebarItem"), NSToolbarItem.Identifier("NSToolbarToggleSidebarIdentifier")]
-            /// A ceiling, so a toolbar that keeps putting the button back can never start a loop.
-            private static let limit = 20
-            private var observer: NSObjectProtocol?
-            private var removals = 0
-
-            override func viewDidMoveToWindow() {
-                if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
-                super.viewDidMoveToWindow()
-                guard let toolbar = window?.toolbar else { return }
-                observer = NotificationCenter.default.addObserver(forName: Notification.Name("NSToolbarDidAddItemNotification"),
-                                                                 object: toolbar, queue: .main) { [weak self] _ in self?.applyLater() }
-                applyLater()
-            }
-            func applyLater() { DispatchQueue.main.async { self.apply() } }
-            private func apply() {
-                guard let toolbar = window?.toolbar, removals < Self.limit else { return }
-                for index in stride(from: toolbar.items.count - 1, through: 0, by: -1) {
-                    let item = toolbar.items[index]
-                    if Self.toggles.contains(item.itemIdentifier) || item.label.lowercased() == "hide sidebar" {
-                        toolbar.removeItem(at: index)
-                        removals += 1
-                    }
-                }
-            }
-            deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
-        }
-    }
-
-private struct NowPlayingBar: View {
-    @ObservedObject var connection: AmpConnection
-    let showSetup: () -> Void
-
-    private var connected: Bool { connection.currentName != nil }
-    private var tone: String {
-        guard let name = connection.currentName else { return "No tone verified" }
-        return name.isEmpty ? "Unnamed tone" : name
-    }
-
-    private var restoreTitle: String {
-        guard let name = connection.restoreName else { return "Restore previous tone" }
-        return "Restore \(name)" + (connection.restoreDate.map { " · \(AmpConnection.backupStamp($0))" } ?? "")
-    }
-
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "speaker.wave.2")
-                .foregroundStyle(connected ? Color.accentColor : Color.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Now playing · \(tone)")
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
-                    .help(tone)
-                    .accessibilityLabel("Now playing · \(tone)")
-                Text(connection.stateLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .help(connection.stateLine)
-                    .accessibilityLabel(connection.stateLine)
-            }
-            Spacer(minLength: 8)
-            Toggle("Keep volume", isOn: $connection.keepVolume)
-                .disabled(connection.checking)
-                .help("Preserve channel volume when loading a preset. Gain and effects can still change loudness.")
-            Button(restoreTitle) { connection.restore() }
-                .disabled(!connected || connection.restoreURL == nil || connection.checking)
-                .help("Restore the previous temporary tone, including its volume.")
-            Menu {
-                Button("Check amp") { connection.check() }
-                    .disabled(connection.checking)
-                Button("Connection details", action: showSetup)
-            } label: {
-                Label("Amp connection", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
-            }
-            .fixedSize()
-            .help("Amp connection")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
     }
 }

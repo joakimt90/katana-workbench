@@ -28,7 +28,7 @@ struct AmpSlotsView: View {
                     Spacer()
                     Button(connection.checking ? "Working…" : "Read slots") { connection.readSlots() }
                         .disabled(connection.checking || connection.currentName == nil)
-                        .help("Read the four saved names from the amp. Changes nothing.")
+                        .help(connection.currentName == nil ? "Connect amp to enable" : "Read the four saved names from the amp. Changes nothing.")
                 }
                 Text("The Katana-50 MkII keeps four saved channels. “Load on amp” only uses temporary memory. Saving here overwrites a channel for good: every save asks first and keeps a backup of what was there.")
                     .foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct AmpSlotsView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Button("Save a tone here…") { save(SlotSaveRequest(slot: slot)) }
                 .disabled(gate != .ready)
-                .help(gate.line.isEmpty ? "Choose a tone for \(slot.title)" : gate.line)
+                .help(connection.currentName == nil ? "Connect amp to enable" : gate.line.isEmpty ? "Choose a tone for \(slot.title)" : gate.line)
                 .accessibilityLabel("Save a tone to \(slot.title)")
             if let backup {
                 Divider()
@@ -101,9 +101,30 @@ struct AmpSlotsView: View {
     private var fs6: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("FS-6 footswitch").font(.headline)
-            Text("Use a stereo TRS cable from A+B to the amp. Switch A selects Bank A/B; switch B selects CH1/CH2. Your mono cable in A carries only one switch. These functions are fixed on Katana-50 MkII.")
+            HStack(spacing: 10) {
+                footswitchDiagram(letter: "A", action: "Bank A/B")
+                footswitchDiagram(letter: "B", action: "CH1/CH2")
+            }
+            Text("Stereo TRS cable connects A+B to the amp.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Text("Mono cable in A gives one switch. Katana-50 MkII functions are fixed.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private func footswitchDiagram(letter: String, action: String) -> some View {
+        HStack(spacing: 7) {
+            Text(letter)
+                .font(.caption.bold())
+                .frame(width: 22, height: 22)
+                .background(Color.accentColor.opacity(0.18), in: Circle())
+            Text(action).font(.caption.weight(.medium))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Switch \(letter): \(action)")
     }
 }
 
@@ -334,7 +355,9 @@ struct SlotSaveSheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             if existing == nil {
                 HStack(spacing: 8) {
-                    Button("Read slots") { connection.readSlots() }.disabled(connection.checking)
+                    Button("Read slots") { connection.readSlots() }
+                        .disabled(connection.checking || connection.currentName == nil)
+                        .help(connection.currentName == nil ? "Connect amp to enable" : "Read the saved channel names before overwriting")
                     Text("Read the amp to see what \(slot.title) holds before overwriting it.").font(.caption)
                 }
             }

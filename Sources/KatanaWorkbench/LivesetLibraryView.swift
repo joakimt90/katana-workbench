@@ -40,9 +40,10 @@ struct LivesetLibraryView: View {
     let prepareHandoff: (ImportedLiveset, String?) -> Void
     let saveToSlot: (ImportedLiveset, Int) -> Void
 
-    @State private var mode: LibraryMode = .tones
+    @State private var mode: LibraryMode = .livesets
     @State private var query = ""
     @State private var categoryFilter: ToneCategory?
+    @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
     @State private var singlesExpanded = false
     @State private var editor: Editor?
@@ -59,6 +60,12 @@ struct LivesetLibraryView: View {
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var groupedTones: [ToneCategory: [Tone]] {
         Dictionary(grouping: allTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) }
+    }
+    private var sourceLivesets: [ImportedLiveset] {
+        let ids = Set(allTones.filter { tone in
+            categoryFilter == nil || library.category(for: tone.item, index: tone.index) == categoryFilter
+        }.map(\.item.id))
+        return library.sortedLivesets().filter { ids.contains($0.id) }
     }
     private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.allCases }
     private var visibleToneCount: Int {
@@ -129,23 +136,28 @@ struct LivesetLibraryView: View {
 
     private var landing: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(mode == .tones ? "All tones" : "Livesets").font(.largeTitle.bold())
-                Spacer()
-                Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " +
-                     (mode == .tones && (!term.isEmpty || categoryFilter != nil)
-                      ? "\(visibleToneCount) of \(toneCount(allTones.count))"
-                      : toneCount(allTones.count)))
-                    .foregroundStyle(.secondary)
-                Menu("Import") {
-                    Button("Import from Tone_files") { library.importToneFolder() }
-                    Button("Import downloads") { library.importDownloads() }
-                    Button("Choose .tsl files…") { library.showImportPanel() }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    libraryHeading
+                    Spacer(minLength: 8)
+                    libraryCount
+                    importMenu
+                    Button("New collection…") { editor = Editor() }
+                        .disabled(allTones.isEmpty)
+                    Button("Manage library…") { showsManager = true }
                 }
-                .fixedSize()
-                Button("New collection…") { editor = Editor() }
-                    .disabled(allTones.isEmpty)
-                Button("Manage library…") { showsManager = true }
+                HStack {
+                    libraryHeading
+                    Spacer(minLength: 8)
+                    libraryCount
+                    Menu("Library actions") {
+                        importMenuItems
+                        Divider()
+                        Button("New collection…") { editor = Editor() }
+                            .disabled(allTones.isEmpty)
+                        Button("Manage library…") { showsManager = true }
+                    }
+                }
             }
             HStack(spacing: 12) {
                 Picker("Library view", selection: $mode) {
@@ -154,10 +166,20 @@ struct LivesetLibraryView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 180)
-                TextField("Search livesets and tones", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($searchFocused)
-                    .accessibilityLabel("Search livesets and tones")
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search livesets and tones", text: $query)
+                        .textFieldStyle(.plain)
+                        .focused($searchFocused)
+                        .accessibilityLabel("Search livesets and tones")
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(9)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 Text("↑↓ move · Return loads · Space favorites").font(.caption).foregroundStyle(.secondary)
             }
             if mode == .tones {
@@ -166,6 +188,31 @@ struct LivesetLibraryView: View {
                 groupedLibrary
             }
         }
+    }
+
+    private var libraryHeading: some View {
+        Text(mode == .tones ? "All tones" : "Livesets").font(.largeTitle.bold()).lineLimit(1)
+    }
+
+    private var libraryCount: some View {
+        Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " +
+             (mode == .tones && (!term.isEmpty || categoryFilter != nil || sourceFilter != nil)
+              ? "\(visibleToneCount) of \(toneCount(allTones.count))"
+              : toneCount(allTones.count)))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+
+    private var importMenu: some View {
+        Menu("Import") { importMenuItems }
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private var importMenuItems: some View {
+        Button("Import from Tone_files") { library.importToneFolder() }
+        Button("Import downloads") { library.importDownloads() }
+        Button("Choose .tsl files…") { library.showImportPanel() }
     }
 
     private var allTonesView: some View {
@@ -185,6 +232,28 @@ struct LivesetLibraryView: View {
                     .padding(2)
                 }
                 .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Button("All sources") { sourceFilter = nil }
+                    if !sourceLivesets.isEmpty { Divider() }
+                    ForEach(sourceLivesets) { item in
+                        Button(library.displayName(for: item)) { sourceFilter = item.id }
+                    }
+                } label: {
+                    Label {
+                        Text(sourceFilter.flatMap { id in
+                        sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) }
+                        } ?? "All sources")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 135, alignment: .leading)
+                    } icon: {
+                        Image(systemName: "books.vertical")
+                    }
+                }
+                .controlSize(.small)
+                .frame(width: 190, alignment: .leading)
+                .help("Filter tones by source liveset")
                 Picker("Tone layout", selection: $layout) {
                     Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list)
                     Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid)
@@ -238,7 +307,10 @@ struct LivesetLibraryView: View {
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
         let tint = category.map(\.tint) ?? Color.accentColor
-        return Button { categoryFilter = category } label: {
+        return Button {
+            categoryFilter = category
+            sourceFilter = nil
+        } label: {
             Text(title)
                 .font(.caption.weight(selected ? .semibold : .medium))
                 .lineLimit(1)
@@ -304,7 +376,7 @@ struct LivesetLibraryView: View {
                 .help(item.filename)
             let favorite = library.favoriteIDs.contains("liveset:" + item.id)
             Button { library.toggleFavorite("liveset:" + item.id) } label: {
-                Image(systemName: favorite ? "heart.fill" : "heart").foregroundStyle(favorite ? Color.red : .secondary)
+                Image(systemName: favorite ? "heart.fill" : "heart").foregroundStyle(favorite ? Color.red : Color.primary.opacity(0.82))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("\(favorite ? "Remove" : "Add") \(library.displayName(for: item)) \(favorite ? "from" : "to") favorites")
@@ -407,7 +479,7 @@ struct LivesetLibraryView: View {
     }
 
     /// Every tone row offers the same actions, wherever the row is shown.
-    private func toneRow(_ tone: Tone, showSource: Bool = true) -> some View {
+    private func toneRow(_ tone: Tone, showSource: Bool = false) -> some View {
         let active = !connection.checking && connection.loadedToneID == tone.id
         return HStack(spacing: 8) {
             toneLabel(tone, showSource: showSource, inline: true)
@@ -438,22 +510,32 @@ struct LivesetLibraryView: View {
                         else { Text(category.title) }
                     }
                 }
-                Divider()
-                Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }
-                    .disabled(connection.slotGate != .ready)
-                Divider()
-                Button("Hide tone from library…", role: .destructive) { toneToHide = tone }
             } label: {
-                Label("Tone actions", systemImage: "tag").labelStyle(.iconOnly)
+                Label("Change category", systemImage: "tag").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Category and more actions for \(tone.name)")
-            .help("Change category, save to an amp slot, or hide from the library")
-                Button("Load on amp") { loadTone(tone.item, tone.index) }
-                    .disabled(!connection.canLoad)
-                    .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(tone.name) on the amp")
-                    .accessibilityLabel("Load \(tone.name) on amp")
+            .accessibilityLabel("Change category for \(tone.name)")
+            .help("Change tone category")
+
+            Menu {
+                Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }
+                    .disabled(connection.slotGate != .ready)
+                    .help(connection.currentName == nil ? "Connect amp to enable" : connection.slotGate.line)
+                Divider()
+                Button("Hide tone from library…", role: .destructive) { toneToHide = tone }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More actions for \(tone.name)")
+            .help("Save to an amp slot or hide this tone")
+
+            Button("Load on amp") { loadTone(tone.item, tone.index) }
+                .disabled(!connection.canLoad)
+                .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp")
+                .accessibilityLabel("Load \(tone.name) on amp")
         }
         .controlSize(.small)
     }
@@ -462,7 +544,7 @@ struct LivesetLibraryView: View {
         let active = !connection.checking && connection.loadedToneID == tone.id
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                toneLabel(tone, showSource: true)
+                toneLabel(tone, showSource: false)
                 Spacer(minLength: 4)
                 ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
             }
@@ -478,7 +560,7 @@ struct LivesetLibraryView: View {
             }
         }
         .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)
         .background(category.tint.opacity(active ? 0.20 : 0.09), in: RoundedRectangle(cornerRadius: 7))
     }
 
@@ -498,8 +580,8 @@ struct LivesetLibraryView: View {
                 Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .help(tone.item.filename)
-        .accessibilityLabel(showName ? "\(tone.name), from \(source)" : tone.name)
+        .help("\(tone.name)\nSource: \(defaultSource)\nFile: \(tone.item.filename)")
+        .accessibilityLabel("\(tone.name), from \(defaultSource)")
     }
 
     private func tones(_ item: ImportedLiveset) -> [Tone] {
@@ -514,8 +596,10 @@ struct LivesetLibraryView: View {
 
     private func matchesTone(_ tone: Tone) -> Bool {
         let category = library.category(for: tone.item, index: tone.index)
-        return term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue]
+        let sourceMatches = sourceFilter == nil || tone.item.id == sourceFilter
+        let termMatches = term.isEmpty || [tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue]
             .contains { $0.localizedCaseInsensitiveContains(term) }
+        return sourceMatches && termMatches
     }
 
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }

@@ -71,7 +71,8 @@ struct SoundShelfView: View {
                 Text(title).font(.largeTitle.bold())
                 Spacer()
                 if shelf == "favorites" {
-                    Text("\(favoriteTones.count) tones · \(visibleImports.count) livesets · \(visiblePicks.count) catalogue")
+                    let favoriteCount = favoriteTones.count + visibleImports.count + visiblePicks.count
+                    Text("\(favoriteCount) \(favoriteCount == 1 ? "favorite" : "favorites")")
                         .foregroundStyle(.secondary)
                 } else {
                     Text(visiblePicks.count == 1 ? "1 pick" : "\(visiblePicks.count) picks")
@@ -199,11 +200,12 @@ struct SoundShelfView: View {
             }
             Button("Load on amp") { loadTone(item, index) }
                 .disabled(!connection.canLoad)
-                .help(connection.currentName == nil ? "Connect the amp to load" : "Load \(item.toneNames[index]) on the amp")
+                .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(item.toneNames[index]) on the amp")
                 .accessibilityLabel("Load \(item.toneNames[index]) on amp")
             Menu {
                 Button("Save to amp slot…") { saveToSlot(item, index) }
                     .disabled(connection.slotGate != .ready)
+                    .help(connection.currentName == nil ? "Connect amp to enable" : connection.slotGate.line)
                 Divider()
                 Button("Hide tone from library…", role: .destructive) {
                     toneToHide = FavoriteTone(item: item, index: index)
@@ -346,7 +348,7 @@ struct ToneFavoriteButton: View {
         let action = favorite ? "Remove from favorites" : "Add to favorites"
         Button { library.toggleFavorite(id) } label: {
             Image(systemName: favorite ? "heart.fill" : "heart")
-                .foregroundStyle(favorite ? Color.red : Color.secondary)
+                .foregroundStyle(favorite ? Color.red : Color.primary.opacity(0.82))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }

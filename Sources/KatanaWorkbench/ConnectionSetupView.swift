@@ -17,10 +17,16 @@ struct ConnectionSetupView: View {
                         .font(.headline)
                         .foregroundStyle(connection.currentName == nil ? .orange : .green)
                     if connection.currentName == nil {
-                        Text(connection.issue == nil || connection.issue == .unplugged
-                             ? "1. Switch on the Katana-50 MkII.  2. Connect its USB cable.  3. Try again."
-                             : "Follow the message above, then try again.")
-                            .foregroundStyle(.secondary)
+                        if connection.issue == nil || connection.issue == .unplugged {
+                            VStack(alignment: .leading, spacing: 8) {
+                                setupStep(1, "Switch on the Katana-50 MkII.")
+                                setupStep(2, "Connect its USB cable.")
+                                setupStep(3, "Try connecting again.")
+                            }
+                        } else {
+                            Text("Follow the message above, then try again.")
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
                         Text(connection.status).foregroundStyle(.secondary)
                     }
@@ -30,27 +36,34 @@ struct ConnectionSetupView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         Button("Amp controls", action: showControls).disabled(connection.currentName == nil)
-                        Button("Restore previous tone") { connection.restore() }
-                            .disabled(connection.restoreURL == nil || connection.currentName == nil)
+                        if connection.restoreURL != nil {
+                            Button("Restore previous tone") { connection.restore() }
+                                .disabled(connection.currentName == nil)
+                                .help(connection.currentName == nil ? "Connect amp to enable" : "Restore the previous temporary tone")
+                        }
                     }
                     .disabled(connection.checking)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                Divider()
-                Text("Test a metal tone · 5150").font(.title2.bold())
-                if let metalTest {
-                    Text("Loads a temporary tone from High Gain Tones. Your four saved channels stay unchanged.")
-                    Button(connection.checking ? "Working…" : "Load 5150 on amp") { loadTest(metalTest) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!connection.canLoad)
-                        .help(connection.currentName == nil ? "Connect the amp to load" : "Load the 5150 tone on the amp")
-                } else {
-                    Text("Import High Gain Tones.tsl to use this shortcut, or select another tone in Livesets.")
+                if connection.currentName != nil {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Test a metal tone · 5150").font(.title2.bold())
+                        if let metalTest {
+                            Text("Loads a temporary tone from High Gain Tones. Your four saved channels stay unchanged.")
+                            Button(connection.checking ? "Working…" : "Load 5150 on amp") { loadTest(metalTest) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!connection.canLoad)
+                                .help(connection.checking ? "Amp is busy" : "Load the 5150 tone on the amp")
+                        } else {
+                            Text("Import High Gain Tones.tsl to use this shortcut, or select another tone in Livesets.")
+                        }
+                        Text("Start with MASTER low, play, then raise it comfortably. Loading changes the current sound immediately. Saved channels are untouched; this temporary tone is lost when another channel is selected or the amp is powered off.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 }
-                Text("Start with MASTER low, play, then raise it comfortably. Loading changes the current sound immediately. Saved channels are untouched; this temporary tone is lost when another channel is selected or the amp is powered off.")
-                    .font(.callout).foregroundStyle(.secondary)
                 Divider()
                 DisclosureGroup("Technical details", isExpanded: $showsDetails) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -68,5 +81,16 @@ struct ConnectionSetupView: View {
             }
             .frame(maxWidth:.infinity,alignment:.leading)
         }
+    }
+
+    private func setupStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Text("\(number)")
+                .font(.caption.bold())
+                .frame(width: 20, height: 20)
+                .background(Color.accentColor.opacity(0.16), in: Circle())
+            Text(text).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
