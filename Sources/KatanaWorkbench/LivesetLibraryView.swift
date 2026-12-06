@@ -52,17 +52,32 @@ struct LivesetLibraryView: View {
     @State private var livesetToHide: ImportedLiveset?
     @State private var showsManager = false
     @State private var cursor: String?
+    @State private var toneAuditReport: ToneFileAuditReport?
+    @State private var tonesToHide = Set<String>()
+    @State private var confirmsHideFailed = false
     @FocusState private var searchFocused: Bool
 
     private var allTones: [Tone] {
         library.sortedTones().compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } }
     }
+    private var failedToneIDs: Set<String> {
+        guard let toneAuditReport else { return [] }
+        return ToneFileAudit.failedToneIDs(report: toneAuditReport,
+            patch1Records: library.patch1AuditRecords, fullToneRecords: library.fullToneAuditRecords)
+    }
+    private var failedToneIDsToHide: Set<String> {
+        failedToneIDs.subtracting(library.hiddenToneIDs).subtracting(library.shownFailedToneIDs)
+    }
+    private var tonesInAllTones: [Tone] {
+        let excluded = failedToneIDs.subtracting(library.shownFailedToneIDs)
+        return allTones.filter { !excluded.contains($0.id) }
+    }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var groupedTones: [ToneCategory: [Tone]] {
-        Dictionary(grouping: allTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) }
+        Dictionary(grouping: tonesInAllTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) }
     }
     private var sourceLivesets: [ImportedLiveset] {
-        let ids = Set(allTones.filter { tone in
+        let ids = Set(tonesInAllTones.filter { tone in
             categoryFilter == nil || library.category(for: tone.item, index: tone.index) == categoryFilter
         }.map(\.item.id))
         return library.sortedLivesets().filter { ids.contains($0.id) }
@@ -100,6 +115,11 @@ struct LivesetLibraryView: View {
         }
         .onChange(of: route) { _, _ in cursor = nil }
         .background(ToneKeyMonitor(action: handleKey))
+        .onAppear { refreshToneAudit() }
+        .onChange(of: library.livesets) { _, _ in refreshToneAudit() }
+        .onChange(of: library.failedImports) { _, _ in refreshToneAudit() }
+        .onChange(of: library.patch1AuditRecords) { _, _ in refreshToneAudit() }
+        .onChange(of: library.fullToneAuditRecords) { _, _ in refreshToneAudit() }
         .sheet(item: $editor) { editor in
             EditLibraryEntry(
                 draft: editor, allTones: allTones, sourceName: library.displayName(for:),
@@ -131,6 +151,15 @@ struct LivesetLibraryView: View {
             Button("Cancel", role: .cancel) { livesetToHide = nil }
         } message: {
             Text("Its tones disappear from Workbench, but the original .tsl and app copy stay intact. Restore it from Manage library.")
+        }
+        .confirmationDialog("Hide \(tonesToHide.count) failed tone\(tonesToHide.count == 1 ? "" : "s") from the library?", isPresented: $confirmsHideFailed, titleVisibility: .visible) {
+            Button("Hide failed tones", role: .destructive) {
+                _ = library.setTonesHidden(tonesToHide, hidden: true)
+                tonesToHide = []
+            }
+            Button("Cancel", role: .cancel) { tonesToHide = [] }
+        } message: {
+            Text("These tones will be hidden from Livesets, All tones, and Favorites. Original .tsl files and audit results stay intact. Restore them from Manage library.")
         }
     }
 
@@ -196,8 +225,10 @@ struct LivesetLibraryView: View {
 
     private var libraryCount: some View {
         Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " +
-             (mode == .tones && (!term.isEmpty || categoryFilter != nil || sourceFilter != nil)
-              ? "\(visibleToneCount) of \(toneCount(allTones.count))"
+             (mode == .tones
+              ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil)
+                 ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))"
+                 : toneCount(tonesInAllTones.count))
               : toneCount(allTones.count)))
             .foregroundStyle(.secondary)
             .fixedSize()
@@ -221,6 +252,21 @@ struct LivesetLibraryView: View {
         let count = categories.reduce(0) { $0 + (grouped[$1]?.count ?? 0) }
 
         return VStack(alignment: .leading, spacing: 8) {
+            if !failedToneIDsToHide.isEmpty {
+                HStack(spacing: 10) {
+                    Label("\(failedToneIDsToHide.count) failed tone\(failedToneIDsToHide.count == 1 ? "" : "s") excluded from All tones", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium))
+                    Spacer(minLength: 4)
+                    Button("Hide failed from library…") {
+                        tonesToHide = failedToneIDsToHide
+                        confirmsHideFailed = true
+                    }
+                    .controlSize(.small)
+                    .help("Hide failed tones from Livesets and Favorites too; restore them from Manage library")
+                }
+                .padding(9)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
             HStack(spacing: 10) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
@@ -603,6 +649,12 @@ struct LivesetLibraryView: View {
     }
 
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
+
+    private func refreshToneAudit() {
+        toneAuditReport = ToneFileAudit.scan(livesets: library.livesets, failedImports: library.failedImports,
+            bytesFor: { library.originalURL(for: $0).flatMap { try? Data(contentsOf: $0) } },
+            displayName: library.displayName(for:))
+    }
 
     /// Rows in the order they are shown; the cursor moves over these.
     private var keyRows: [Tone] {

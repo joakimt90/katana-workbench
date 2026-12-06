@@ -120,6 +120,36 @@ final class ToneAuditTests: XCTestCase {
         XCTAssertTrue(records.allSatisfy { $0.auditVersion == ToneFileAudit.fullToneAuditVersion })
     }
 
+    func testKnownFailedToneIDsIncludeCurrentFailuresAndIgnoreStaleOrInconclusiveResults() {
+        let blocked = ToneAuditEntry(id: "blocked", livesetName: "Bad file", filename: "bad.tsl",
+            toneName: "Broken", status: .blocked("Invalid block"), patch1Hash: nil, patch1Block: nil)
+        let patchFailed = ToneAuditEntry(id: "patch-failed", livesetName: "Patch failure", filename: "patch.tsl",
+            toneName: "Patch", status: .accepted, patch1Hash: "patch-fail", patch1Block: nil)
+        let patchStale = ToneAuditEntry(id: "patch-stale", livesetName: "Old patch result", filename: "old.tsl",
+            toneName: "Old", status: .accepted, patch1Hash: "patch-stale", patch1Block: nil)
+        let fullGroup = ToneFullAuditGroup(payloadHash: "full-rejected", blocks: [],
+            tones: [.init(livesetName: "Draft", toneName: "Rejected", toneID: "full-rejected-tone")])
+        let inconclusiveGroup = ToneFullAuditGroup(payloadHash: "full-inconclusive", blocks: [],
+            tones: [.init(livesetName: "Draft", toneName: "Retry", toneID: "full-retry-tone")])
+        let report = ToneFileAuditReport(entries: [blocked, patchFailed, patchStale], failedImports: [], groups: [],
+            fullToneGroups: [fullGroup, inconclusiveGroup])
+        let patchRecords = [
+            "patch-fail": Patch1AuditRecord(payloadHash: "patch-fail", representativeTone: "Patch",
+                status: .notRetained, details: "Rejected", testedAt: Date(), auditVersion: ToneFileAudit.patch1AuditVersion),
+            "patch-stale": Patch1AuditRecord(payloadHash: "patch-stale", representativeTone: "Old",
+                status: .notRetained, details: "Old result", testedAt: Date(), auditVersion: ToneFileAudit.patch1AuditVersion - 1)
+        ]
+        let fullRecords = [
+            "full-rejected": FullToneAuditRecord(payloadHash: "full-rejected", representativeTone: "Rejected",
+                status: .rejected, details: "Rejected", testedAt: Date(), auditVersion: ToneFileAudit.fullToneAuditVersion),
+            "full-inconclusive": FullToneAuditRecord(payloadHash: "full-inconclusive", representativeTone: "Retry",
+                status: .inconclusive, details: "Retry", testedAt: Date(), auditVersion: ToneFileAudit.fullToneAuditVersion)
+        ]
+
+        XCTAssertEqual(ToneFileAudit.failedToneIDs(report: report, patch1Records: patchRecords,
+            fullToneRecords: fullRecords), ["blocked", "patch-failed", "full-rejected-tone"])
+    }
+
     private func group(_ name: String, _ bytes: [UInt8]) -> TonePatch1Group {
         let block = KatanaBlock(key: "UserPatch%Patch_1",
             address: KatanaProtocol.temporary + KatanaProtocol.address(0x0540), data: bytes)
@@ -142,7 +172,7 @@ final class ToneAuditTests: XCTestCase {
         }
         let adapted = KatanaProtocol.adaptedFor50(blocks)
         return ToneFullAuditGroup(payloadHash: ToneFileAudit.fullToneDigest(adapted), blocks: adapted,
-            tones: [.init(livesetName: "Fixture", toneName: name)])
+            tones: [.init(livesetName: "Fixture", toneName: name, toneID: name)])
     }
 
     private func liveset(names: [String], fx1Count: Int = 225) throws -> Data {

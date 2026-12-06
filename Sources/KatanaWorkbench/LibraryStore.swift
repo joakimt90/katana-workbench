@@ -14,6 +14,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var toneCategories: [String: ToneCategory] = [:]
     @Published private(set) var hiddenLivesetIDs: Set<String> = []
     @Published private(set) var hiddenToneIDs: Set<String> = []
+    @Published private(set) var shownFailedToneIDs: Set<String> = []
     @Published private(set) var failedImports: [FailedImport] = []
     @Published private(set) var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
     @Published private(set) var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
@@ -42,6 +43,7 @@ final class LibraryStore: ObservableObject {
                 toneCategories = index.toneCategories
                 hiddenLivesetIDs = index.hiddenLivesetIDs
                 hiddenToneIDs = index.hiddenToneIDs
+                shownFailedToneIDs = index.shownFailedToneIDs
                 failedImports = index.failedImports
                 patch1AuditRecords = index.patch1AuditRecords
                 fullToneAuditRecords = index.fullToneAuditRecords
@@ -196,19 +198,31 @@ final class LibraryStore: ObservableObject {
 
     @discardableResult
     func setToneHidden(_ id: String, hidden: Bool) -> Bool {
-        guard livesets.contains(where: { item in item.toneNames.indices.contains { item.toneID(at: $0) == id } }) else { return false }
-        var updated = hiddenToneIDs
-        if hidden { updated.insert(id) } else { updated.remove(id) }
-        return saveVisibility(livesets: hiddenLivesetIDs, tones: updated)
+        setTonesHidden([id], hidden: hidden)
     }
 
-    private func saveVisibility(livesets: Set<String>, tones: Set<String>) -> Bool {
+    @discardableResult
+    func setTonesHidden(_ ids: Set<String>, hidden: Bool) -> Bool {
+        guard !ids.isEmpty,
+              ids.allSatisfy({ id in livesets.contains(where: { item in
+                  item.toneNames.indices.contains { item.toneID(at: $0) == id }
+              }) }) else { return false }
+        var updated = hiddenToneIDs
+        if hidden { updated.formUnion(ids) } else { updated.subtract(ids) }
+        var shownFailed = shownFailedToneIDs
+        if hidden { shownFailed.subtract(ids) } else { shownFailed.formUnion(ids) }
+        return saveVisibility(livesets: hiddenLivesetIDs, tones: updated, shownFailed: shownFailed)
+    }
+
+    private func saveVisibility(livesets: Set<String>, tones: Set<String>, shownFailed: Set<String>? = nil) -> Bool {
         guard canWrite else { errorMessage = "The library could not be read. Changes were not saved."; return false }
+        let updatedShownFailed = shownFailed ?? shownFailedToneIDs
         do {
             try saveIndex(livesets: self.livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
-                          hiddenLivesets: livesets, hiddenTones: tones)
+                          hiddenLivesets: livesets, hiddenTones: tones, shownFailedTones: updatedShownFailed)
             hiddenLivesetIDs = livesets
             hiddenToneIDs = tones
+            shownFailedToneIDs = updatedShownFailed
             errorMessage = nil
             return true
         } catch {
@@ -417,6 +431,7 @@ final class LibraryStore: ObservableObject {
                            names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil,
                            categories: [String: ToneCategory]? = nil,
                            hiddenLivesets: Set<String>? = nil, hiddenTones: Set<String>? = nil,
+                           shownFailedTones: Set<String>? = nil,
                            importFailures: [FailedImport]? = nil,
                            patch1AuditRecords: [String: Patch1AuditRecord]? = nil,
                            fullToneAuditRecords: [String: FullToneAuditRecord]? = nil) throws {
@@ -424,6 +439,7 @@ final class LibraryStore: ObservableObject {
             displayNames: names ?? displayNames, collections: savedCollections ?? collections,
             toneCategories: categories ?? toneCategories,
             hiddenLivesetIDs: hiddenLivesets ?? hiddenLivesetIDs, hiddenToneIDs: hiddenTones ?? hiddenToneIDs,
+            shownFailedToneIDs: shownFailedTones ?? shownFailedToneIDs,
             failedImports: importFailures ?? failedImports,
             patch1AuditRecords: patch1AuditRecords ?? self.patch1AuditRecords,
             fullToneAuditRecords: fullToneAuditRecords ?? self.fullToneAuditRecords))

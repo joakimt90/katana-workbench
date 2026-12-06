@@ -160,18 +160,19 @@ struct LibraryIndex: Codable {
     var toneCategories: [String: ToneCategory] = [:]
     var hiddenLivesetIDs: Set<String> = []
     var hiddenToneIDs: Set<String> = []
+    var shownFailedToneIDs: Set<String> = []
     var failedImports: [FailedImport] = []
     var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
     var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
 
     enum CodingKeys: String, CodingKey {
         case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories
-        case hiddenLivesetIDs, hiddenToneIDs, failedImports, patch1AuditRecords, fullToneAuditRecords
+        case hiddenLivesetIDs, hiddenToneIDs, shownFailedToneIDs, failedImports, patch1AuditRecords, fullToneAuditRecords
     }
 
     init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
          displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:],
-         hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], failedImports: [FailedImport] = [],
+         hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], shownFailedToneIDs: Set<String> = [], failedImports: [FailedImport] = [],
          patch1AuditRecords: [String: Patch1AuditRecord] = [:], fullToneAuditRecords: [String: FullToneAuditRecord] = [:]) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
@@ -181,6 +182,7 @@ struct LibraryIndex: Codable {
         self.toneCategories = toneCategories
         self.hiddenLivesetIDs = hiddenLivesetIDs
         self.hiddenToneIDs = hiddenToneIDs
+        self.shownFailedToneIDs = shownFailedToneIDs
         self.failedImports = failedImports
         self.patch1AuditRecords = patch1AuditRecords
         self.fullToneAuditRecords = fullToneAuditRecords
@@ -196,6 +198,7 @@ struct LibraryIndex: Codable {
         toneCategories = try container.decodeIfPresent([String: ToneCategory].self, forKey: .toneCategories) ?? [:]
         hiddenLivesetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenLivesetIDs) ?? []
         hiddenToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenToneIDs) ?? []
+        shownFailedToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .shownFailedToneIDs) ?? []
         failedImports = try container.decodeIfPresent([FailedImport].self, forKey: .failedImports) ?? []
         patch1AuditRecords = try container.decodeIfPresent([String: Patch1AuditRecord].self, forKey: .patch1AuditRecords) ?? [:]
         fullToneAuditRecords = try container.decodeIfPresent([String: FullToneAuditRecord].self, forKey: .fullToneAuditRecords) ?? [:]

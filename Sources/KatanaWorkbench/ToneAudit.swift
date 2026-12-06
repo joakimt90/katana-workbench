@@ -66,6 +66,7 @@ struct ToneFullAuditGroup: Identifiable {
     struct ToneLabel: Equatable {
         let livesetName: String
         let toneName: String
+        let toneID: String
     }
 
     let payloadHash: String
@@ -116,7 +117,8 @@ enum ToneFileAudit {
                         let adapted = KatanaProtocol.adaptedFor50(blocks)
                         let hash = fullToneDigest(adapted)
                         fullToneMembers[hash, default: (adapted, [])].labels.append(
-                            ToneFullAuditGroup.ToneLabel(livesetName: name, toneName: item.toneNames[index]))
+                            ToneFullAuditGroup.ToneLabel(livesetName: name, toneName: item.toneNames[index],
+                                toneID: item.toneID(at: index)))
                     }
                     entries.append(ToneAuditEntry(id: toneID, livesetName: name, filename: item.filename,
                         toneName: item.toneNames[index], status: status, patch1Hash: hash, patch1Block: patch1))
@@ -173,6 +175,28 @@ enum ToneFileAudit {
             bytes.append(contentsOf: data)
         }
         return digest(bytes)
+    }
+
+    static func failedToneIDs(
+        report: ToneFileAuditReport,
+        patch1Records: [String: Patch1AuditRecord],
+        fullToneRecords: [String: FullToneAuditRecord]
+    ) -> Set<String> {
+        var ids = Set(report.entries.compactMap { entry -> String? in
+            if case .blocked = entry.status { return entry.id }
+            if let hash = entry.patch1Hash,
+               let record = patch1Records[hash],
+               record.auditVersion == patch1AuditVersion,
+               record.status == .notRetained { return entry.id }
+            return nil
+        })
+        for group in report.fullToneGroups {
+            guard let record = fullToneRecords[group.payloadHash],
+                  record.auditVersion == fullToneAuditVersion,
+                  record.status == .rejected else { continue }
+            ids.formUnion(group.tones.map(\.toneID))
+        }
+        return ids
     }
 
     static func digest(_ bytes: [UInt8]) -> String {

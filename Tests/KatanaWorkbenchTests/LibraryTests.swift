@@ -30,6 +30,7 @@ final class LibraryTests: XCTestCase {
         let legacy = try JSONDecoder().decode(LibraryIndex.self, from: Data(#"{"livesets":[]}"#.utf8))
         XCTAssertTrue(legacy.patch1AuditRecords.isEmpty)
         XCTAssertTrue(legacy.fullToneAuditRecords.isEmpty)
+        XCTAssertTrue(legacy.shownFailedToneIDs.isEmpty)
     }
 
     func testFolderBatchValidatesAllTonesAndPreservesOriginals() async throws {
@@ -118,6 +119,30 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(reopened.sortedTones().count, 1)
         XCTAssertTrue(reopened.setToneHidden(hiddenTone, hidden: false))
         XCTAssertEqual(LibraryStore(folder: destination).sortedTones().count, 2)
+    }
+
+    @MainActor
+    func testBulkHidingFailedTonesIsAtomicAndRestorable() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Failed drafts.tsl")
+        let bytes = Data(#"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}},{"paramSet":{"UserPatch%PatchName":["42"]}}]]}"#.utf8)
+        try bytes.write(to: source)
+        let store = LibraryStore(folder: folder.appendingPathComponent("library"))
+        store.importFiles([source])
+        let item = try XCTUnwrap(store.livesets.first)
+        let failedIDs = Set(item.toneNames.indices.map { item.toneID(at: $0) })
+
+        XCTAssertTrue(store.setTonesHidden(failedIDs, hidden: true))
+        XCTAssertTrue(store.sortedTones().isEmpty)
+        let reopened = LibraryStore(folder: folder.appendingPathComponent("library"))
+        XCTAssertEqual(reopened.hiddenToneIDs.intersection(failedIDs), failedIDs)
+        XCTAssertTrue(reopened.setTonesHidden(failedIDs, hidden: false))
+        let restored = LibraryStore(folder: folder.appendingPathComponent("library"))
+        XCTAssertEqual(restored.sortedTones().count, 2)
+        XCTAssertEqual(restored.shownFailedToneIDs.intersection(failedIDs), failedIDs)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
     }
 
     @MainActor
@@ -437,7 +462,7 @@ final class LibraryTests: XCTestCase {
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
         XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.20")
+        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.21")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
