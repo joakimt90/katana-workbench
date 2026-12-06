@@ -87,12 +87,20 @@ struct ContentView: View {
                     }
                     HStack {
                         if connection.slotNames.isEmpty {
-                            Button("Read slots") { connection.readSlots() }
-                                .disabled(connection.checking || connection.currentName == nil)
-                                .help(connection.currentName == nil ? "Connect amp to enable" : "Read the four saved channel names")
+                            Button {
+                                connection.readSlots()
+                            } label: {
+                                Text("Read slots").foregroundStyle(Color.brandOrange)
+                            }
+                            .disabled(connection.checking || connection.currentName == nil)
+                            .help(connection.currentName == nil ? "Connect amp to enable" : "Read the four saved channel names")
                         }
                         Spacer()
-                        Button("Manage slots →") { selection = "amp:setup" }
+                        Button {
+                            selection = "amp:setup"
+                        } label: {
+                            Text("Manage slots →").foregroundStyle(Color.brandOrange)
+                        }
                     }
                     .buttonStyle(.link)
                     .font(.callout)

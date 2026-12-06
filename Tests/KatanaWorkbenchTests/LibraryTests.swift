@@ -468,7 +468,7 @@ final class LibraryTests: XCTestCase {
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
         XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.27")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.28")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")

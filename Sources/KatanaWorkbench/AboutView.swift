@@ -8,8 +8,15 @@ struct AboutView: View {
         VStack(spacing: 6) {
             TitleImage(asset: colorScheme == .dark ? .cDark : .dWordmark)
                 .frame(width: 200)
-            Text("KatanaWorkbench").font(.headline).padding(.top, 4)
-            Text(Release.ticker).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(Release.ticker).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+            Text("Unofficial community tool · Not affiliated with BOSS / Roland")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Text("Temporary vs Permanent: Load tries it, Save overwrites it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .padding(28)
         .frame(width: 320)

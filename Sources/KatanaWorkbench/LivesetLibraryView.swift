@@ -46,7 +46,7 @@ struct LivesetLibraryView: View {
     @State private var tagFilter: String?
     @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var suggestionsBannerDismissed = false
     @State private var singlesExpanded = false
     @State private var editor: Editor?
     @State private var collectionToRemove: ToneCollection?
@@ -227,12 +227,16 @@ struct LivesetLibraryView: View {
         }
     }
 
-    /// A's text is a quarter of its height, so it needs a taller frame than C to read at heading size.
-    /// Its transparent top and bottom overlap the row spacing instead of growing the row.
+    /// Baked titles are for About and splash at 200pt+, never a 28px header (review of the v1.25 screenshots).
     private var libraryHeading: some View {
-        TitleImage(asset: colorScheme == .dark ? .cDark : .aHorizontal)
-            .frame(height: colorScheme == .dark ? 34 : 58)
-            .padding(.vertical, colorScheme == .dark ? 0 : -8)
+        HStack(spacing: 7) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 22, height: 22)
+            Text("KatanaWorkbench").font(.headline)
+            Text(Release.ticker).font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private var libraryCount: some View {
@@ -279,14 +283,23 @@ struct LivesetLibraryView: View {
                 .padding(9)
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
-            if mode == .tones && tonesNeedingClassificationReview > 0 {
-                Label("\(tonesNeedingClassificationReview) category suggestions to review · use each tone’s category menu to accept or change", systemImage: "tag")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+            if mode == .tones && tonesNeedingClassificationReview > 0 && !suggestionsBannerDismissed {
+                HStack(spacing: 8) {
+                    Label("\(tonesNeedingClassificationReview) category suggestions to review · use each tone’s category menu to accept or change", systemImage: "tag")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        suggestionsBannerDismissed = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Hide suggestions until the next launch")
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
             }
             HStack(spacing: 10) {
                 ScrollView(.horizontal) {
@@ -387,7 +400,7 @@ struct LivesetLibraryView: View {
 
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
-        let tint = category.map(\.tint) ?? Color.secondary
+        let tint = category.map(\.tint) ?? Color.brandOrange
         return Button {
             categoryFilter = category
             sourceFilter = nil
@@ -649,9 +662,10 @@ struct LivesetLibraryView: View {
             .accessibilityLabel("More actions for \(tone.name)")
             .help("Save to an amp slot or hide this tone")
 
-            Button { loadTone(tone.item, tone.index) } label: {
-                Label("Load", systemImage: "speaker.wave.2.fill")
-            }
+                Button { loadTone(tone.item, tone.index) } label: {
+                    Label("Load", systemImage: "speaker.wave.2.fill")
+                }
+                .buttonStyle(.borderedProminent)
                 .disabled(!connection.canLoad)
                 .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp")
                 .accessibilityLabel("Load \(tone.name) on amp")

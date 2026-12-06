@@ -81,6 +81,7 @@ struct SoundShelfView: View {
             }
             if shelf == "discover" {
                 Toggle("Show already imported packs", isOn: $showInLibrary)
+                    .toggleStyle(.switch)
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 Picker("Sound style", selection: $discoveryStyle) {
@@ -199,6 +200,7 @@ struct SoundShelfView: View {
                 Label("On amp", systemImage: "speaker.wave.2").font(.caption)
             }
             Button("Load on amp") { loadTone(item, index) }
+                .buttonStyle(.borderedProminent)
                 .disabled(!connection.canLoad)
                 .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(item.toneNames[index]) on the amp")
                 .accessibilityLabel("Load \(item.toneNames[index]) on amp")
@@ -278,9 +280,14 @@ struct SoundShelfView: View {
             } else if let pending = pendingDownload(for: pick) {
                 Text("Downloaded to Tone_files · ready to import")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Import downloaded pack") { library.importFiles([pending]) }
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
+                Button {
+                    library.importFiles([pending])
+                } label: {
+                    Label("Import pack", systemImage: "checkmark.circle.fill")
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(Color.gray)
             }
             HStack(spacing: 12) {
                 if let url = library.sampleURL(for: pick.id) {
@@ -295,12 +302,14 @@ struct SoundShelfView: View {
                 if let demoURL = pick.demoURL {
                     Button("Watch creator demo") { NSWorkspace.shared.open(demoURL) }
                         .buttonStyle(.borderedProminent)
+                        .tint(Color.gray)
                 }
                 if pick.demoURL == nil && pendingDownload(for: pick) == nil {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
                         .buttonStyle(.borderedProminent)
                 } else if pendingDownload(for: pick) == nil {
                     Button("Source & download") { NSWorkspace.shared.open(pick.sourceURL) }
+                        .buttonStyle(.borderedProminent)
                 }
                 Menu {
                     if library.sampleURL(for: pick.id) != nil {

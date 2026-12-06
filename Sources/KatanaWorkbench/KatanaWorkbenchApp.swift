@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.27"
+    static let version = "1.28"
     static var ticker: String { "v" + version }
     static var windowTitle: String { "KatanaWorkbench " + ticker }
 }
@@ -30,7 +30,7 @@ struct KatanaWorkbenchApp: App {
         Window("About KatanaWorkbench", id: "about") {
             AboutView()
         }
-        .defaultSize(width: 320, height: 190)
+        .defaultSize(width: 320, height: 240)
         .windowResizability(.contentSize)
         .commandsRemoved()
     }

@@ -85,11 +85,11 @@ struct AmpSlotsView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Button("Put back…") { save(SlotSaveRequest(slot: slot, backup: backup.url)) }
+                    Button("Restore backup") { save(SlotSaveRequest(slot: slot, backup: backup.url)) }
                         .controlSize(.small)
                         .disabled(gate != .ready)
                         .help("Write this backup over \(slot.title), after a confirmation")
-                        .accessibilityLabel("Put back \(backup.record.name) to \(slot.title)")
+                        .accessibilityLabel("Restore backup \(backup.record.name) to \(slot.title)")
                 }
             }
         }
@@ -285,7 +285,7 @@ struct SlotSaveSheet: View {
 
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         let selected = categoryFilter == category
-        let tint = category.map(\.tint) ?? Color.secondary
+        let tint = category.map(\.tint) ?? Color.brandOrange
         return Button { categoryFilter = category } label: {
             Text(title)
                 .font(.caption.weight(selected ? .semibold : .medium))
