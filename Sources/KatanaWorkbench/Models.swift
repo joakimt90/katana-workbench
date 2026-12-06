@@ -90,6 +90,23 @@ struct Patch1AuditRecord: Codable, Equatable, Identifiable {
     var id: String { payloadHash }
 }
 
+struct FullToneAuditRecord: Codable, Equatable, Identifiable {
+    enum Status: String, Codable {
+        case verified
+        case rejected
+        case inconclusive
+    }
+
+    let payloadHash: String
+    let representativeTone: String
+    let status: Status
+    let details: String
+    let testedAt: Date
+    let auditVersion: Int?
+
+    var id: String { payloadHash }
+}
+
 enum ToneCategory: String, Codable, CaseIterable, Identifiable {
     case metal = "Metal"
     case distortion = "Distortion"
@@ -145,16 +162,17 @@ struct LibraryIndex: Codable {
     var hiddenToneIDs: Set<String> = []
     var failedImports: [FailedImport] = []
     var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
+    var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
 
     enum CodingKeys: String, CodingKey {
         case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories
-        case hiddenLivesetIDs, hiddenToneIDs, failedImports, patch1AuditRecords
+        case hiddenLivesetIDs, hiddenToneIDs, failedImports, patch1AuditRecords, fullToneAuditRecords
     }
 
     init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
          displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:],
          hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], failedImports: [FailedImport] = [],
-         patch1AuditRecords: [String: Patch1AuditRecord] = [:]) {
+         patch1AuditRecords: [String: Patch1AuditRecord] = [:], fullToneAuditRecords: [String: FullToneAuditRecord] = [:]) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
         self.sampleFiles = sampleFiles
@@ -165,6 +183,7 @@ struct LibraryIndex: Codable {
         self.hiddenToneIDs = hiddenToneIDs
         self.failedImports = failedImports
         self.patch1AuditRecords = patch1AuditRecords
+        self.fullToneAuditRecords = fullToneAuditRecords
     }
 
     init(from decoder: Decoder) throws {
@@ -179,6 +198,7 @@ struct LibraryIndex: Codable {
         hiddenToneIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenToneIDs) ?? []
         failedImports = try container.decodeIfPresent([FailedImport].self, forKey: .failedImports) ?? []
         patch1AuditRecords = try container.decodeIfPresent([String: Patch1AuditRecord].self, forKey: .patch1AuditRecords) ?? [:]
+        fullToneAuditRecords = try container.decodeIfPresent([String: FullToneAuditRecord].self, forKey: .fullToneAuditRecords) ?? [:]
     }
 }
 

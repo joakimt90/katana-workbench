@@ -16,6 +16,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var hiddenToneIDs: Set<String> = []
     @Published private(set) var failedImports: [FailedImport] = []
     @Published private(set) var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
+    @Published private(set) var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
     @Published var errorMessage: String?
     @Published var folderImportReport: String?
 
@@ -43,6 +44,7 @@ final class LibraryStore: ObservableObject {
                 hiddenToneIDs = index.hiddenToneIDs
                 failedImports = index.failedImports
                 patch1AuditRecords = index.patch1AuditRecords
+                fullToneAuditRecords = index.fullToneAuditRecords
             }
         } catch {
             canWrite = false
@@ -271,6 +273,20 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func recordFullToneAudit(_ records: [FullToneAuditRecord]) {
+        guard canWrite, !records.isEmpty else { return }
+        var updated = fullToneAuditRecords
+        for record in records { updated[record.payloadHash] = record }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          fullToneAuditRecords: updated)
+            fullToneAuditRecords = updated
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not save full-tone audit results: \(error.localizedDescription)"
+        }
+    }
+
     func sortedLivesets() -> [ImportedLiveset] {
         livesets.filter { !hiddenLivesetIDs.contains($0.id) }.sorted {
             $0.originRank != $1.originRank ? $0.originRank < $1.originRank
@@ -402,13 +418,15 @@ final class LibraryStore: ObservableObject {
                            categories: [String: ToneCategory]? = nil,
                            hiddenLivesets: Set<String>? = nil, hiddenTones: Set<String>? = nil,
                            importFailures: [FailedImport]? = nil,
-                           patch1AuditRecords: [String: Patch1AuditRecord]? = nil) throws {
+                           patch1AuditRecords: [String: Patch1AuditRecord]? = nil,
+                           fullToneAuditRecords: [String: FullToneAuditRecord]? = nil) throws {
         try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
             displayNames: names ?? displayNames, collections: savedCollections ?? collections,
             toneCategories: categories ?? toneCategories,
             hiddenLivesetIDs: hiddenLivesets ?? hiddenLivesetIDs, hiddenToneIDs: hiddenTones ?? hiddenToneIDs,
             failedImports: importFailures ?? failedImports,
-            patch1AuditRecords: patch1AuditRecords ?? self.patch1AuditRecords))
+            patch1AuditRecords: patch1AuditRecords ?? self.patch1AuditRecords,
+            fullToneAuditRecords: fullToneAuditRecords ?? self.fullToneAuditRecords))
             .write(to: indexURL, options: .atomic)
     }
 

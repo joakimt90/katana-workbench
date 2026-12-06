@@ -21,6 +21,8 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var slotSaveProven: Bool
     @Published private(set) var patch1AuditProgress: String?
     @Published private(set) var patch1AuditRecords: [Patch1AuditRecord] = []
+    @Published private(set) var fullToneAuditProgress: String?
+    @Published private(set) var fullToneAuditRecords: [FullToneAuditRecord] = []
     @Published var errorMessage: String?
     @Published var keepVolume: Bool {
         didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
@@ -112,6 +114,7 @@ final class AmpConnection: ObservableObject {
         var slots: [AmpSlot: String]? = nil
         var slotSave: SlotStore.Saved? = nil
         var patch1AuditRecords: [Patch1AuditRecord]? = nil
+        var fullToneAuditRecords: [FullToneAuditRecord]? = nil
     }
     nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
     nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
@@ -148,7 +151,10 @@ final class AmpConnection: ObservableObject {
                 if automatic { backgroundRead = false } else {
                     checking = false
                     operationLabel = nil
-                    if label != nil { patch1AuditProgress = nil }
+                    if label != nil {
+                        patch1AuditProgress = nil
+                        fullToneAuditProgress = nil
+                    }
                 }
             }
             do {
@@ -178,6 +184,10 @@ final class AmpConnection: ObservableObject {
                 if let records = result.patch1AuditRecords {
                     patch1AuditRecords = records
                     patch1AuditProgress = nil
+                }
+                if let records = result.fullToneAuditRecords {
+                    fullToneAuditRecords = records
+                    fullToneAuditProgress = nil
                 }
                 if issue != nil { issue = nil }
                 if automatic {
@@ -283,6 +293,32 @@ final class AmpConnection: ObservableObject {
                 controls: controls, message: detail, effects: try Self.effectState(wire),
                 notice: notRun == 0 ? "Patch_1 check complete · temporary tone restored" : "Patch_1 check stopped · temporary tone restored",
                 patch1AuditRecords: records)
+        }
+    }
+
+    func auditFullTones(_ groups: [ToneFullAuditGroup]) {
+        guard canLoad, !groups.isEmpty else { return }
+        fullToneAuditProgress = "Preparing full-tone backup…"
+        let progress: (Int, Int) -> Void = { [weak self] current, total in
+            Task { @MainActor in self?.fullToneAuditProgress = "Quietly checking full tone \(current) of \(total)…" }
+        }
+        let folder = backupFolder
+        perform(toneID: loadedToneID, label: "Quietly checking full tones…") { wire in
+            _ = try wire.identify()
+            let templates = try Self.fullToneAuditTemplates(groups)
+            let original = try wire.snapshot(templates)
+            let backup = try Self.save(original, in: folder)
+            let records = try Self.applyFullToneAudit(groups, original: original, wire: wire, backup: backup, progress: progress)
+            let name = KatanaProtocol.name(in: original)
+            let controls = try wire.read(address: KatanaProtocol.temporary + 16, count: 72)
+            let verified = records.filter { $0.status == .verified }.count
+            let rejected = records.filter { $0.status == .rejected }.count
+            let incomplete = groups.count - records.count
+            let summary = "Full-tone readback checked \(records.count) of \(groups.count) unique converted tones: \(verified) verified, \(rejected) not retained. The original temporary tone and volume were restored and verified. Saved channels were not changed."
+            let message = incomplete == 0 ? summary : "\(summary) The remaining \(incomplete) tones were not run after an amp communication problem."
+            return Result(name: name, controls: controls, message: message, effects: try Self.effectState(wire),
+                notice: incomplete == 0 ? "Full-tone check complete · original tone restored" : "Full-tone check stopped · original tone restored",
+                fullToneAuditRecords: records)
         }
     }
 
@@ -491,6 +527,120 @@ final class AmpConnection: ObservableObject {
             try wire.verify([originalVolume])
         } catch {
             throw KatanaError.message("Patch_1 check could not restore and verify the original temporary tone and volume. Use backup at \(backup.path). \(error.localizedDescription)")
+        }
+        return records
+    }
+
+    nonisolated static func fullToneAuditTemplates(_ groups: [ToneFullAuditGroup]) throws -> [KatanaBlock] {
+        var byKey: [String: KatanaBlock] = [:]
+        for group in groups {
+            let adapted = KatanaProtocol.adaptedFor50(group.blocks)
+            guard !adapted.isEmpty, ToneFileAudit.fullToneDigest(adapted) == group.payloadHash,
+                  Set(adapted.map(\.key)).count == adapted.count else {
+                throw KatanaError.message("Full-tone audit inputs failed validation. Nothing was sent.")
+            }
+            for block in adapted {
+                let name = block.key.replacingOccurrences(of: "UserPatch%", with: "")
+                guard let spec = KatanaProtocol.specifications.first(where: { $0.0 == name }),
+                      block.address == KatanaProtocol.temporary + KatanaProtocol.address(spec.1),
+                      spec.2.contains(block.data.count), block.data.allSatisfy({ $0 < 128 }) else {
+                    throw KatanaError.message("Full-tone audit inputs failed validation. Nothing was sent.")
+                }
+                if let prior = byKey[block.key] {
+                    guard prior.address == block.address else {
+                        throw KatanaError.message("Full-tone audit inputs contain conflicting block addresses. Nothing was sent.")
+                    }
+                    if prior.data.count < block.data.count {
+                        byKey[block.key] = KatanaBlock(key: block.key, address: block.address,
+                            data: Array(repeating: 0, count: block.data.count))
+                    }
+                } else {
+                    byKey[block.key] = KatanaBlock(key: block.key, address: block.address,
+                        data: Array(repeating: 0, count: block.data.count))
+                }
+            }
+        }
+        guard byKey["UserPatch%PatchName"] != nil, byKey["UserPatch%Patch_0"]?.data.count == 72 else {
+            throw KatanaError.message("Full-tone audit is missing required baseline blocks. Nothing was sent.")
+        }
+        return byKey.values.sorted { $0.address < $1.address }
+    }
+
+    nonisolated static func applyFullToneAudit(
+        _ groups: [ToneFullAuditGroup], original: [KatanaBlock], wire: KatanaDeviceIO,
+        backup: URL, now: Date = Date(), progress: ((Int, Int) -> Void)? = nil
+    ) throws -> [FullToneAuditRecord] {
+        let patch0Key = "UserPatch%Patch_0"
+        guard !groups.isEmpty, Set(groups.map(\.payloadHash)).count == groups.count,
+              Set(original.map(\.key)).count == original.count,
+              let originalPatch0 = original.first(where: { $0.key == patch0Key }),
+              originalPatch0.address == KatanaProtocol.temporary + 16,
+              originalPatch0.data.count == 72,
+              originalPatch0.data[KatanaProtocol.channelVolumeOffset] <= 100,
+              groups.allSatisfy({ group in
+                  let adapted = KatanaProtocol.adaptedFor50(group.blocks)
+                  return !adapted.isEmpty && ToneFileAudit.fullToneDigest(adapted) == group.payloadHash &&
+                      adapted.contains(where: { $0.key == "UserPatch%PatchName" }) &&
+                      adapted.contains(where: { $0.key == patch0Key && $0.data.count == 72 })
+              }) else {
+            throw KatanaError.message("Full-tone audit inputs failed validation. Nothing was sent.")
+        }
+
+        let originalVolume = KatanaBlock(key: patch0Key,
+            address: originalPatch0.address + KatanaProtocol.channelVolumeOffset,
+            data: [originalPatch0.data[KatanaProtocol.channelVolumeOffset]])
+        var quietOriginal = original
+        guard let originalPatchIndex = quietOriginal.firstIndex(where: { $0.key == patch0Key }) else {
+            throw KatanaError.message("Full-tone audit baseline is missing channel volume. Nothing was sent.")
+        }
+        quietOriginal[originalPatchIndex].data[KatanaProtocol.channelVolumeOffset] = 0
+
+        func restoreOriginal() throws {
+            try wire.writeTemporary(quietOriginal)
+            try wire.verify(quietOriginal)
+            try wire.writeTemporary([originalVolume])
+            try wire.verify([originalVolume])
+        }
+
+        var records: [FullToneAuditRecord] = []
+        for (index, group) in groups.enumerated() {
+            progress?(index + 1, groups.count)
+            var target = KatanaProtocol.adaptedFor50(group.blocks)
+            guard let patchIndex = target.firstIndex(where: { $0.key == patch0Key }),
+                  target[patchIndex].data.count == 72 else {
+                throw KatanaError.message("Full-tone audit inputs are missing channel volume. Nothing was sent.")
+            }
+            target[patchIndex].data[KatanaProtocol.channelVolumeOffset] = 0
+            let silentVolume = KatanaBlock(key: patch0Key,
+                address: originalVolume.address, data: [0])
+            var candidateError: String?
+            do {
+                try wire.writeTemporary([silentVolume])
+                try wire.verify([silentVolume])
+                try wire.writeTemporary(target)
+                try wire.verify(target)
+            } catch {
+                candidateError = error.localizedDescription
+            }
+
+            do { try restoreOriginal() }
+            catch {
+                throw KatanaError.message("Full-tone check could not restore the original temporary tone and volume. Use backup at \(backup.path). \(error.localizedDescription)")
+            }
+
+            if let candidateError {
+                let mismatch = candidateError.hasPrefix("The amp did not retain these blocks:")
+                let status: FullToneAuditRecord.Status = mismatch ? .rejected : .inconclusive
+                records.append(FullToneAuditRecord(payloadHash: group.payloadHash,
+                    representativeTone: group.representativeTone, status: status, details: candidateError,
+                    testedAt: now, auditVersion: ToneFileAudit.fullToneAuditVersion))
+                if !mismatch { break }
+            } else {
+                records.append(FullToneAuditRecord(payloadHash: group.payloadHash,
+                    representativeTone: group.representativeTone, status: .verified,
+                    details: "All adapted tone blocks were retained by the amp. This does not confirm sound quality.",
+                    testedAt: now, auditVersion: ToneFileAudit.fullToneAuditVersion))
+            }
         }
         return records
     }

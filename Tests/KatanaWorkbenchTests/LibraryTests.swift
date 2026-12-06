@@ -14,15 +14,22 @@ final class LibraryTests: XCTestCase {
             details: "Amp did not retain Patch_1 byte 87.", testedAt: Date(timeIntervalSince1970: 1_800_000_000),
             auditVersion: ToneFileAudit.patch1AuditVersion)
         store.recordPatch1Audit([record])
+        let fullRecord = FullToneAuditRecord(payloadHash: String(repeating: "c", count: 64),
+            representativeTone: "Converted test", status: .rejected,
+            details: "Amp did not retain Patch_1.", testedAt: Date(timeIntervalSince1970: 1_800_000_010),
+            auditVersion: ToneFileAudit.fullToneAuditVersion)
+        store.recordFullToneAudit([fullRecord])
 
         let reopened = LibraryStore(folder: folder)
         XCTAssertEqual(reopened.patch1AuditRecords[record.payloadHash], record)
+        XCTAssertEqual(reopened.fullToneAuditRecords[fullRecord.payloadHash], fullRecord)
         let priorRecord = Patch1AuditRecord(payloadHash: String(repeating: "b", count: 64),
             representativeTone: "Old result", status: .notRetained, details: "Old comparison", testedAt: Date(), auditVersion: nil)
         let priorData = try JSONEncoder().encode(priorRecord)
         XCTAssertNil(try JSONDecoder().decode(Patch1AuditRecord.self, from: priorData).auditVersion)
         let legacy = try JSONDecoder().decode(LibraryIndex.self, from: Data(#"{"livesets":[]}"#.utf8))
         XCTAssertTrue(legacy.patch1AuditRecords.isEmpty)
+        XCTAssertTrue(legacy.fullToneAuditRecords.isEmpty)
     }
 
     func testFolderBatchValidatesAllTonesAndPreservesOriginals() async throws {
@@ -430,7 +437,7 @@ final class LibraryTests: XCTestCase {
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
         XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.19")
+        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.20")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")

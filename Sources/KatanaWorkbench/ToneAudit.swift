@@ -54,6 +54,7 @@ struct ToneFileAuditReport {
     let entries: [ToneAuditEntry]
     let failedImports: [FailedImport]
     let groups: [TonePatch1Group]
+    let fullToneGroups: [ToneFullAuditGroup]
 
     var acceptedCount: Int { entries.filter { $0.status == .accepted }.count }
     var recoveredCount: Int { entries.filter { $0.status == .recovered }.count }
@@ -61,8 +62,23 @@ struct ToneFileAuditReport {
     var blockedCount: Int { entries.filter { if case .blocked = $0.status { return true }; return false }.count }
 }
 
+struct ToneFullAuditGroup: Identifiable {
+    struct ToneLabel: Equatable {
+        let livesetName: String
+        let toneName: String
+    }
+
+    let payloadHash: String
+    let blocks: [KatanaBlock]
+    let tones: [ToneLabel]
+
+    var id: String { payloadHash }
+    var representativeTone: String { tones.first?.toneName ?? "Unknown tone" }
+}
+
 enum ToneFileAudit {
     static let patch1AuditVersion = 4
+    static let fullToneAuditVersion = 1
 
     static func scan(
         livesets: [ImportedLiveset],
@@ -71,6 +87,7 @@ enum ToneFileAudit {
         displayName: (ImportedLiveset) -> String
     ) -> ToneFileAuditReport {
         var entries: [ToneAuditEntry] = []
+        var fullToneMembers: [String: (blocks: [KatanaBlock], labels: [ToneFullAuditGroup.ToneLabel])] = [:]
         for item in livesets {
             let name = displayName(item)
             guard let bytes = bytesFor(item) else {
@@ -94,6 +111,12 @@ enum ToneFileAudit {
                     case .draft(let source): status = .draft(source)
                     case .recovered: status = .recovered
                     case nil: status = .accepted
+                    }
+                    if case .draft = status {
+                        let adapted = KatanaProtocol.adaptedFor50(blocks)
+                        let hash = fullToneDigest(adapted)
+                        fullToneMembers[hash, default: (adapted, [])].labels.append(
+                            ToneFullAuditGroup.ToneLabel(livesetName: name, toneName: item.toneNames[index]))
                     }
                     entries.append(ToneAuditEntry(id: toneID, livesetName: name, filename: item.filename,
                         toneName: item.toneNames[index], status: status, patch1Hash: hash, patch1Block: patch1))
@@ -122,8 +145,34 @@ enum ToneFileAudit {
             groups.append(TonePatch1Group(payloadHash: hash, block: members[0].block, tones: labels))
         }
         groups.sort { $0.representativeTone.localizedCaseInsensitiveCompare($1.representativeTone) == .orderedAscending }
+        let fullToneGroups = fullToneMembers.map { hash, member in
+            var labels = member.labels
+            labels.sort {
+                let sourceOrder = $0.livesetName.localizedCaseInsensitiveCompare($1.livesetName)
+                return sourceOrder == .orderedSame
+                    ? $0.toneName.localizedCaseInsensitiveCompare($1.toneName) == .orderedAscending
+                    : sourceOrder == .orderedAscending
+            }
+            return ToneFullAuditGroup(payloadHash: hash, blocks: member.blocks, tones: labels)
+        }.sorted { $0.representativeTone.localizedCaseInsensitiveCompare($1.representativeTone) == .orderedAscending }
         let currentFailures = failedImports.map(refreshedFailure)
-        return ToneFileAuditReport(entries: entries, failedImports: currentFailures, groups: groups)
+        return ToneFileAuditReport(entries: entries, failedImports: currentFailures, groups: groups, fullToneGroups: fullToneGroups)
+    }
+
+    static func fullToneDigest(_ blocks: [KatanaBlock]) -> String {
+        var bytes: [UInt8] = []
+        for block in blocks.sorted(by: { $0.address < $1.address }) {
+            bytes.append(contentsOf: block.key.utf8)
+            bytes.append(0)
+            bytes.append(contentsOf: withUnsafeBytes(of: UInt32(block.address).bigEndian, Array.init))
+            var data = block.data
+            if block.key == "UserPatch%Patch_0", data.indices.contains(KatanaProtocol.channelVolumeOffset) {
+                data[KatanaProtocol.channelVolumeOffset] = 0
+            }
+            bytes.append(contentsOf: withUnsafeBytes(of: UInt32(data.count).bigEndian, Array.init))
+            bytes.append(contentsOf: data)
+        }
+        return digest(bytes)
     }
 
     static func digest(_ bytes: [UInt8]) -> String {

@@ -20,6 +20,8 @@ final class ToneAuditTests: XCTestCase {
         XCTAssertEqual(report.failedImports.count, 1)
         XCTAssertEqual(report.groups.count, 1)
         XCTAssertEqual(report.groups[0].tones.count, 4)
+        XCTAssertEqual(report.fullToneGroups.count, 2)
+        XCTAssertTrue(report.fullToneGroups.allSatisfy { $0.tones.count == 1 })
     }
 
     func testStaticAuditReportsShortFxBlockAsLengthError() throws {
@@ -88,10 +90,58 @@ final class ToneAuditTests: XCTestCase {
         }
     }
 
+    func testFullToneAuditVerifiesCompletePayloadsAndRestoresOriginalToneAndVolume() throws {
+        let accepted = fullToneGroup("Accepted", seed: 20)
+        let rejected = fullToneGroup("Rejected", seed: 30)
+        let groups = [accepted, rejected]
+        let templates = try AmpConnection.fullToneAuditTemplates(groups)
+        var original = templates
+        for index in original.indices {
+            original[index].data = Array(repeating: 10, count: original[index].data.count)
+        }
+        original[original.firstIndex(where: { $0.key == "UserPatch%PatchName" })!].data = Array(repeating: 32, count: 16)
+        original[original.firstIndex(where: { $0.key == "UserPatch%Patch_0" })!].data[KatanaProtocol.channelVolumeOffset] = 42
+        let wire = FullToneMemory(blocks: original, rejectedHashes: [rejected.payloadHash])
+        var progress: [Int] = []
+
+        let records = try AmpConnection.applyFullToneAudit(groups, original: original, wire: wire,
+            backup: URL(fileURLWithPath: "/tmp/full-tone-audit-backup.json"),
+            progress: { current, _ in progress.append(current) })
+
+        XCTAssertEqual(records.map(\.status), [.verified, .rejected])
+        XCTAssertEqual(progress, [1, 2])
+        XCTAssertTrue(records[0].details.contains("All adapted tone blocks"))
+        XCTAssertTrue(records[1].details.contains("Patch_1"))
+        XCTAssertEqual(wire.blocks, original)
+        XCTAssertTrue(wire.writes.allSatisfy(KatanaTransport.insideTemporary))
+        XCTAssertTrue(wire.writes.contains { batch in
+            batch.contains { $0.key == "UserPatch%Patch_0" && $0.data.count == 1 && $0.data[0] == 0 }
+        })
+        XCTAssertTrue(records.allSatisfy { $0.auditVersion == ToneFileAudit.fullToneAuditVersion })
+    }
+
     private func group(_ name: String, _ bytes: [UInt8]) -> TonePatch1Group {
         let block = KatanaBlock(key: "UserPatch%Patch_1",
             address: KatanaProtocol.temporary + KatanaProtocol.address(0x0540), data: bytes)
         return TonePatch1Group(payloadHash: ToneFileAudit.digest(bytes), block: block,
+            tones: [.init(livesetName: "Fixture", toneName: name)])
+    }
+
+    private func fullToneGroup(_ name: String, seed: UInt8) -> ToneFullAuditGroup {
+        let blocks = KatanaProtocol.specifications.map { block, offset, sizes in
+            let count = sizes.last!
+            let bytes = Array(repeating: seed, count: count)
+            return KatanaBlock(key: "UserPatch%" + block,
+                address: KatanaProtocol.temporary + KatanaProtocol.address(offset), data: bytes)
+        }.map { block in
+            var value = block
+            if value.key == "UserPatch%PatchName" {
+                value.data = Array(name.utf8.prefix(16)) + Array(repeating: 0, count: max(0, 16 - name.utf8.count))
+            }
+            return value
+        }
+        let adapted = KatanaProtocol.adaptedFor50(blocks)
+        return ToneFullAuditGroup(payloadHash: ToneFileAudit.fullToneDigest(adapted), blocks: adapted,
             tones: [.init(livesetName: "Fixture", toneName: name)])
     }
 
@@ -143,6 +193,48 @@ private final class PatchAuditMemory: KatanaDeviceIO {
 
     func bytes(at address: Int, count: Int) -> [UInt8] {
         (address..<address + count).map { memory[$0, default: 0] }
+    }
+
+    private func writeToMemory(_ block: KatanaBlock) {
+        for (offset, byte) in block.data.enumerated() { memory[block.address + offset] = byte }
+    }
+}
+
+private final class FullToneMemory: KatanaDeviceIO {
+    private let templates: [KatanaBlock]
+    private var memory: [Int: UInt8] = [:]
+    private let rejectedHashes: Set<String>
+    private(set) var writes: [[KatanaBlock]] = []
+
+    var blocks: [KatanaBlock] {
+        templates.map { block in
+            KatanaBlock(key: block.key, address: block.address,
+                data: (block.address..<block.address + block.data.count).map { memory[$0, default: 0] })
+        }
+    }
+
+    init(blocks: [KatanaBlock], rejectedHashes: Set<String>) {
+        self.templates = blocks
+        self.rejectedHashes = rejectedHashes
+        for block in blocks { writeToMemory(block) }
+    }
+
+    func writeTemporary(_ blocks: [KatanaBlock]) throws {
+        writes.append(blocks)
+        let reject = rejectedHashes.contains(ToneFileAudit.fullToneDigest(blocks))
+        for block in blocks {
+            if reject && block.key == "UserPatch%Patch_1" { continue }
+            writeToMemory(block)
+        }
+    }
+
+    func verify(_ blocks: [KatanaBlock]) throws {
+        for expected in blocks {
+            let actual = (expected.address..<expected.address + expected.data.count).map { memory[$0, default: 0] }
+            guard actual == expected.data else {
+                throw KatanaError.message("The amp did not retain these blocks: \(expected.key.replacingOccurrences(of: "UserPatch%", with: "")).")
+            }
+        }
     }
 
     private func writeToMemory(_ block: KatanaBlock) {

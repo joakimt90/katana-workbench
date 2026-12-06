@@ -7,11 +7,20 @@ struct ToneAuditView: View {
     @State private var report: ToneFileAuditReport?
     @State private var includeChecked = false
     @State private var confirmsAmpCheck = false
+    @State private var includeCheckedFullTones = false
+    @State private var confirmsFullToneCheck = false
 
     private var groupsToCheck: [TonePatch1Group] {
         guard let report else { return [] }
         return report.groups.filter {
             includeChecked || library.patch1AuditRecords[$0.payloadHash]?.auditVersion != ToneFileAudit.patch1AuditVersion
+        }
+    }
+
+    private var fullToneGroupsToCheck: [ToneFullAuditGroup] {
+        guard let report else { return [] }
+        return report.fullToneGroups.filter {
+            includeCheckedFullTones || library.fullToneAuditRecords[$0.payloadHash]?.auditVersion != ToneFileAudit.fullToneAuditVersion
         }
     }
 
@@ -36,7 +45,7 @@ struct ToneAuditView: View {
                             summaryCard("Drafts · amp unverified", value: "\(report.draftCount)", tint: .orange)
                             summaryCard("Import errors", value: "\(report.failedImports.count)", tint: .red)
                         }
-                        Text("File checks validate the MkII device, block names, lengths and MIDI-safe bytes. Amp readback checks the Katana-50-adjusted Patch_1 bytes. A pass does not prove the full tone sounds right.")
+                        Text("File checks validate the MkII device, block names, lengths and MIDI-safe bytes. Full-tone amp readback checks every transferred block with the volume muted, then restores your current tone. Neither check confirms sound quality.")
                             .font(.callout).foregroundStyle(.secondary)
 
                         DisclosureGroup("Converted drafts · \(report.draftCount)") {
@@ -72,6 +81,34 @@ struct ToneAuditView: View {
                                     .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
                                 }
                             }.padding(.top, 8)
+                        }
+
+                        Divider()
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Full draft transfer · \(report.fullToneGroups.count) unique tones")
+                                .font(.headline)
+                            Text("Tests every block in each distinct converted draft in temporary memory at channel volume 0, reads it back, then restores the original tone and volume. Saved channels are never written; this does not audition the sound.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Toggle("Include previously checked full tones", isOn: $includeCheckedFullTones)
+                                .toggleStyle(.checkbox)
+                            HStack {
+                                Button("Check \(fullToneGroupsToCheck.count) full-tone drafts on amp") {
+                                    confirmsFullToneCheck = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!connection.canLoad || fullToneGroupsToCheck.isEmpty)
+                                .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Read back every block in each converted draft")
+                                if let progress = connection.fullToneAuditProgress {
+                                    ProgressView(progress).controlSize(.small)
+                                }
+                            }
+                            DisclosureGroup("Full-tone transfer results") {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(report.fullToneGroups) { group in
+                                        fullToneGroupRow(group)
+                                    }
+                                }.padding(.top, 8)
+                            }
                         }
 
                         Divider()
@@ -120,11 +157,20 @@ struct ToneAuditView: View {
         .onChange(of: connection.patch1AuditRecords) { _, records in
             library.recordPatch1Audit(records)
         }
+        .onChange(of: connection.fullToneAuditRecords) { _, records in
+            library.recordFullToneAudit(records)
+        }
         .confirmationDialog("Check Patch_1 payloads on the Katana?", isPresented: $confirmsAmpCheck, titleVisibility: .visible) {
             Button("Mute, check and restore", role: .destructive) { connection.auditPatch1(groupsToCheck) }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("Workbench will briefly mute the temporary channel, test each distinct Patch_1 block, then restore and verify the current tone and volume. It will not change saved channels. Keep USB connected until the check finishes.")
+        }
+        .confirmationDialog("Check complete converted tones on the Katana?", isPresented: $confirmsFullToneCheck, titleVisibility: .visible) {
+            Button("Mute, transfer and restore", role: .destructive) { connection.auditFullTones(fullToneGroupsToCheck) }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Workbench will test each distinct converted preset in temporary memory with channel volume set to zero, read back all preset blocks, and restore and verify your current tone and volume after each one. It will not audition sounds or change saved channels. Keep USB connected until the check finishes.")
         }
     }
 
@@ -188,6 +234,43 @@ struct ToneAuditView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func fullToneGroupRow(_ group: ToneFullAuditGroup) -> some View {
+        let savedResult = library.fullToneAuditRecords[group.payloadHash]
+        let result = savedResult?.auditVersion == ToneFileAudit.fullToneAuditVersion ? savedResult : nil
+        let color: Color = result?.status == .verified ? .green : result?.status == .rejected ? .red : .secondary
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: result?.status == .verified ? "checkmark.circle.fill" : result?.status == .rejected ? "xmark.circle.fill" : "circle.dashed")
+                .foregroundStyle(color).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(group.representativeTone) · \(group.tones.count) tone\(group.tones.count == 1 ? "" : "s")")
+                    .fontWeight(.medium)
+                Text(group.tones.map(\.livesetName).uniqued().joined(separator: ", "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let result {
+                    Text("\(fullToneStatusLabel(result.status)) · \(result.testedAt.formatted(date: .abbreviated, time: .shortened)) · \(result.details)")
+                        .font(.caption).foregroundStyle(color).lineLimit(3)
+                } else if savedResult != nil {
+                    Text("Previous result needs recheck after transfer changes")
+                        .font(.caption).foregroundStyle(.orange)
+                } else {
+                    Text("Not checked on amp").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func fullToneStatusLabel(_ status: FullToneAuditRecord.Status) -> String {
+        switch status {
+        case .verified: "Full transfer verified"
+        case .rejected: "Amp did not retain all blocks"
+        case .inconclusive: "Inconclusive"
+        }
     }
 }
 
