@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "KatanaWorkbench", targets: ["KatanaWorkbench"])],
     targets: [
-        .executableTarget(name: "KatanaWorkbench"),
+        .executableTarget(name: "KatanaWorkbench", resources: [.process("Resources")]),
         .testTarget(name: "KatanaWorkbenchTests", dependencies: ["KatanaWorkbench"])
     ]
 )

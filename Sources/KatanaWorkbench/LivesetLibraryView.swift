@@ -46,6 +46,7 @@ struct LivesetLibraryView: View {
     @State private var tagFilter: String?
     @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
+    @Environment(\.colorScheme) private var colorScheme
     @State private var singlesExpanded = false
     @State private var editor: Editor?
     @State private var collectionToRemove: ToneCollection?
@@ -226,8 +227,12 @@ struct LivesetLibraryView: View {
         }
     }
 
+    /// A's text is a quarter of its height, so it needs a taller frame than C to read at heading size.
+    /// Its transparent top and bottom overlap the row spacing instead of growing the row.
     private var libraryHeading: some View {
-        Text(mode == .tones ? "All tones" : "Livesets").font(.largeTitle.bold()).lineLimit(1)
+        TitleImage(asset: colorScheme == .dark ? .cDark : .aHorizontal)
+            .frame(height: colorScheme == .dark ? 34 : 58)
+            .padding(.vertical, colorScheme == .dark ? 0 : -8)
     }
 
     private var libraryCount: some View {

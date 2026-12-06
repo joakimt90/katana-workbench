@@ -2,9 +2,9 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.24"
+    static let version = "1.25"
     static var ticker: String { "v" + version }
-    static var windowTitle: String { "Katana Workbench " + ticker }
+    static var windowTitle: String { "KatanaWorkbench " + ticker }
 }
 
 @main
@@ -22,6 +22,15 @@ struct KatanaWorkbenchApp: App {
                 Button("Import Liveset…") { library.showImportPanel() }
                     .keyboardShortcut("o")
             }
+            CommandGroup(replacing: .appInfo) {
+                AboutCommand()
+            }
         }
+        Window("About KatanaWorkbench", id: "about") {
+            AboutView()
+        }
+        .defaultSize(width: 320, height: 190)
+        .windowResizability(.contentSize)
+        .commandsRemoved()
     }
 }

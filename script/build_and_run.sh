@@ -24,6 +24,7 @@ ps -axo pid=,comm= | awk -v binary="$APP_BINARY" '$2 == binary { print $1 }' | w
 done
 swift build -c "$CONFIGURATION"
 BUILD_BINARY="$(swift build -c "$CONFIGURATION" --show-bin-path)/$APP_NAME"
+BUILD_ASSETS="$(swift build -c "$CONFIGURATION" --show-bin-path)/${APP_NAME}_${APP_NAME}.bundle/Contents/Resources/Assets.car"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 ICON_SET="$ROOT_DIR/.build/katana-app-icon.iconset"
 ICON_FILE="$APP_BUNDLE/Contents/Resources/KatanaWorkbench.icns"
@@ -34,6 +35,7 @@ if [[ ! -f "$ICON_FILE" || "$ROOT_DIR/script/generate_app_icon.swift" -nt "$ICON
 fi
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
+cp "$BUILD_ASSETS" "$APP_BUNDLE/Contents/Resources/Assets.car"
 VERSION="$(sed -n 's/.*static let version = "\([0-9.]*\)".*/\1/p' "$ROOT_DIR/Sources/KatanaWorkbench/KatanaWorkbenchApp.swift")"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -41,10 +43,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$APP_NAME</string>
 <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-<key>CFBundleName</key><string>Katana Workbench</string>
+<key>CFBundleName</key><string>KatanaWorkbench</string>
 <key>CFBundleIconFile</key><string>KatanaWorkbench.icns</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
-<key>CFBundleVersion</key><string>36</string>
+<key>CFBundleVersion</key><string>37</string>
 <key>NSMicrophoneUsageDescription</key><string>Use the Katana USB guitar signal while the tuner is open.</string>
 <key>KatanaSourceRevision</key><string>$(git rev-parse HEAD)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
