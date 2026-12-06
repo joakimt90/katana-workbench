@@ -62,6 +62,8 @@ struct ToneFileAuditReport {
 }
 
 enum ToneFileAudit {
+    static let patch1AuditVersion = 2
+
     static func scan(
         livesets: [ImportedLiveset],
         failedImports: [FailedImport],

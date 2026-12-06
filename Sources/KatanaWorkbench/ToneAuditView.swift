@@ -10,7 +10,9 @@ struct ToneAuditView: View {
 
     private var groupsToCheck: [TonePatch1Group] {
         guard let report else { return [] }
-        return report.groups.filter { includeChecked || library.patch1AuditRecords[$0.payloadHash] == nil }
+        return report.groups.filter {
+            includeChecked || library.patch1AuditRecords[$0.payloadHash]?.auditVersion != ToneFileAudit.patch1AuditVersion
+        }
     }
 
     var body: some View {
@@ -34,7 +36,7 @@ struct ToneAuditView: View {
                             summaryCard("Drafts · amp unverified", value: "\(report.draftCount)", tint: .orange)
                             summaryCard("Import errors", value: "\(report.failedImports.count)", tint: .red)
                         }
-                        Text("File checks validate the MkII device, block names, lengths and MIDI-safe bytes. A pass does not prove the amp will retain every parameter or that the tone sounds right.")
+                        Text("File checks validate the MkII device, block names, lengths and MIDI-safe bytes. Amp readback checks the Katana-50-adjusted Patch_1 bytes. A pass does not prove the full tone sounds right.")
                             .font(.callout).foregroundStyle(.secondary)
 
                         DisclosureGroup("Converted drafts · \(report.draftCount)") {
@@ -159,7 +161,8 @@ struct ToneAuditView: View {
     }
 
     private func patchGroupRow(_ group: TonePatch1Group) -> some View {
-        let result = library.patch1AuditRecords[group.payloadHash]
+        let savedResult = library.patch1AuditRecords[group.payloadHash]
+        let result = savedResult?.auditVersion == ToneFileAudit.patch1AuditVersion ? savedResult : nil
         let status = result?.status
         return HStack(alignment: .top, spacing: 10) {
             Image(systemName: status == .retained ? "checkmark.circle.fill" : status == .notRetained ? "xmark.circle.fill" : "circle.dashed")
@@ -173,6 +176,9 @@ struct ToneAuditView: View {
                 if let result {
                     Text("\(result.status.label) · \(result.testedAt.formatted(date: .abbreviated, time: .shortened)) · \(result.details)")
                         .font(.caption).foregroundStyle(result.status == .notRetained ? .red : .secondary).lineLimit(3)
+                } else if savedResult != nil {
+                    Text("Previous result needs recheck after compatibility correction")
+                        .font(.caption).foregroundStyle(.orange)
                 } else {
                     Text("Not checked on amp").font(.caption).foregroundStyle(.secondary)
                 }

@@ -454,9 +454,10 @@ final class AmpConnection: ObservableObject {
         for (index, group) in groups.enumerated() {
             progress?(index + 1, groups.count)
             var candidateError: String?
+            let deviceBlock = KatanaProtocol.adaptedFor50([group.block])[0]
             do {
-                try wire.writeTemporary([group.block])
-                try wire.verify([group.block])
+                try wire.writeTemporary([deviceBlock])
+                try wire.verify([deviceBlock])
             } catch {
                 candidateError = error.localizedDescription
             }
@@ -473,13 +474,13 @@ final class AmpConnection: ObservableObject {
                 let status: Patch1AuditRecord.Status = isMismatch ? .notRetained : .inconclusive
                 records.append(Patch1AuditRecord(payloadHash: group.payloadHash,
                     representativeTone: group.representativeTone, status: status,
-                    details: candidateError, testedAt: now))
+                    details: candidateError, testedAt: now, auditVersion: ToneFileAudit.patch1AuditVersion))
                 if !isMismatch { break }
             } else {
                 records.append(Patch1AuditRecord(payloadHash: group.payloadHash,
                     representativeTone: group.representativeTone, status: .retained,
-                    details: "The amp retained all 91 Patch_1 bytes. This checks the block only, not the full tone or its sound.",
-                    testedAt: now))
+                    details: "The amp retained all 91 Katana-50-adjusted Patch_1 bytes. This checks the block only, not the full tone or its sound.",
+                    testedAt: now, auditVersion: ToneFileAudit.patch1AuditVersion))
             }
         }
 

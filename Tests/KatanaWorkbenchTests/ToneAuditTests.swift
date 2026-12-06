@@ -44,11 +44,15 @@ final class ToneAuditTests: XCTestCase {
             data: Array(repeating: 11, count: 91))
         var acceptedBytes = Array(repeating: UInt8(20), count: 91)
         acceptedBytes[3] = 21
+        acceptedBytes[34] = 1
         let accepted = group("Accepted", acceptedBytes)
         var rejectedBytes = Array(repeating: UInt8(22), count: 91)
         rejectedBytes[5] = 23
+        rejectedBytes[34] = 1
         let rejected = group("Rejected", rejectedBytes)
-        let wire = PatchAuditMemory(blocks: [patch0, originalPatch1], rejectedHashes: [rejected.payloadHash])
+        var rejectedDeviceBytes = rejectedBytes
+        rejectedDeviceBytes[34] = 0
+        let wire = PatchAuditMemory(blocks: [patch0, originalPatch1], rejectedHashes: [ToneFileAudit.digest(rejectedDeviceBytes)])
         var progress: [Int] = []
 
         let records = try AmpConnection.applyPatch1Audit([accepted, rejected], original: [patch0, originalPatch1],
@@ -57,12 +61,16 @@ final class ToneAuditTests: XCTestCase {
 
         XCTAssertEqual(records.map(\.status), [.retained, .notRetained])
         XCTAssertEqual(records.map(\.payloadHash), [accepted.payloadHash, rejected.payloadHash])
+        XCTAssertTrue(wire.writes.contains { batch in
+            batch.contains { $0.key == "UserPatch%Patch_1" && $0.data[34] == 0 }
+        })
         XCTAssertEqual(wire.bytes(at: patch0.address + KatanaProtocol.channelVolumeOffset, count: 1), [originalVolume])
         XCTAssertEqual(wire.bytes(at: originalPatch1.address, count: 91), originalPatch1.data)
         XCTAssertEqual(progress, [1, 2])
         XCTAssertTrue(wire.writes.allSatisfy(KatanaTransport.insideTemporary))
         XCTAssertTrue(records[0].details.contains("block only"))
         XCTAssertTrue(records[1].details.contains("byte"))
+        XCTAssertTrue(records.allSatisfy { $0.auditVersion == ToneFileAudit.patch1AuditVersion })
     }
 
     func testAmpPatchAuditReportsBackupIfOriginalBlockCannotBeRestored() throws {

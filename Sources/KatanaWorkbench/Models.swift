@@ -85,6 +85,7 @@ struct Patch1AuditRecord: Codable, Equatable, Identifiable {
     let status: Status
     let details: String
     let testedAt: Date
+    let auditVersion: Int?
 
     var id: String { payloadHash }
 }
