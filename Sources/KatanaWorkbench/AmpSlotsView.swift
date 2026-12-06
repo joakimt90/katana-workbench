@@ -100,16 +100,33 @@ struct AmpSlotsView: View {
 
     private var fs6: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("FS-6 footswitch").font(.headline)
-            HStack(spacing: 10) {
-                footswitchDiagram(letter: "A", action: "Bank A/B")
-                footswitchDiagram(letter: "B", action: "CH1/CH2")
+            Text("Choose one bank and one channel").font(.headline)
+            HStack(spacing: 8) {
+                footswitchDiagram(letter: "A", action: "Toggle bank A / B")
+                footswitchDiagram(letter: "B", action: "Toggle CH1 / CH2")
             }
-            Text("Stereo TRS cable connects A+B to the amp.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("Mono cable in A gives one switch. Katana-50 MkII functions are fixed.")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 6) {
+                slotMapping("BANK A + CH1", "Channel 1-A")
+                slotMapping("BANK B + CH1", "Channel 1-B")
+                slotMapping("BANK A + CH2", "Channel 2-A")
+                slotMapping("BANK B + CH2", "Channel 2-B")
+            }
+            Text("Connect FS-6 A+B to the amp with a stereo TRS cable for both switches. Set both to FS-5L (LATCH). A mono cable carries only one switch.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
+    }
+
+    private func slotMapping(_ controls: String, _ slot: String) -> some View {
+        HStack(spacing: 8) {
+            Text(controls).font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.tertiary)
+            Text(slot).font(.caption.weight(.semibold))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityElement(children: .combine)
     }
 
     private func footswitchDiagram(letter: String, action: String) -> some View {

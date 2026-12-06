@@ -4,10 +4,10 @@ struct ConnectionSetupView: View {
     @ObservedObject var connection: AmpConnection
     let metalTest: ImportedLiveset?
     let loadTest: (ImportedLiveset) -> Void
-    let showControls: () -> Void
     @State private var showsDetails = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("Connection").font(.largeTitle.bold())
@@ -35,7 +35,10 @@ struct ConnectionSetupView: View {
                             connection.check(reportErrors: false)
                         }
                         .buttonStyle(.borderedProminent)
-                        Button("Amp controls", action: showControls).disabled(connection.currentName == nil)
+                        Button("Amp controls") {
+                            withAnimation { proxy.scrollTo("amp-controls", anchor: .top) }
+                        }
+                        .disabled(connection.currentName == nil)
                         if connection.restoreURL != nil {
                             Button("Restore previous tone") { connection.restore() }
                                 .disabled(connection.currentName == nil)
@@ -65,6 +68,9 @@ struct ConnectionSetupView: View {
                     }
                 }
                 Divider()
+                AmpControlsView(connection: connection)
+                    .id("amp-controls")
+                Divider()
                 DisclosureGroup("Technical details", isExpanded: $showsDetails) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(connection.detail).font(.callout)
@@ -80,6 +86,7 @@ struct ConnectionSetupView: View {
                 }
             }
             .frame(maxWidth:.infinity,alignment:.leading)
+        }
         }
     }
 

@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var slotRequest: SlotSaveRequest?
     @State private var libraryRoute: LivesetLibraryView.Route?
     @State private var showsTuner = false
+    @State private var showsAmpControls = false
     @ObservedObject var connection: AmpConnection
 
     var body: some View {
@@ -26,11 +27,24 @@ struct ContentView: View {
                 sidebarLink("Favorites", systemImage: "heart", tint: .pink, tag: "shelf:favorites")
                 sidebarHeading("Amp")
                 sidebarLink("Connection", systemImage: "cable.connector", tint: .green, tag: "amp:connect")
-                sidebarLink("Amp controls", systemImage: "slider.horizontal.3", tint: .orange, tag: "amp:controls")
                 sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .purple, tag: "amp:setup")
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
+                    Button { showsAmpControls.toggle() } label: {
+                        Label("Amp controls", systemImage: "slider.horizontal.3")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                    .help("Quick controls for the current temporary tone. Sliders write when released; effects switch immediately.")
+                    .popover(isPresented: $showsAmpControls, arrowEdge: .trailing) {
+                        AmpControlsView(connection: connection, compact: true, showConnection: {
+                            showsAmpControls = false
+                            selection = "amp:connect"
+                        })
+                    }
                     Button { showsTuner.toggle() } label: {
                         Label("Tuner", systemImage: "tuningfork")
                             .font(.body.weight(.semibold))
@@ -138,9 +152,7 @@ struct ContentView: View {
                         },
                         loadTest: { item in
                             if let index = item.toneNames.firstIndex(of: "5150") { loadTone(item, index: index) }
-                        }, showControls: { selection = "amp:controls" })
-                } else if selection == "amp:controls" {
-                    ScrollView { AmpControlsView(connection: connection) }
+                        })
                 } else if selection == "amp:setup" {
                     AmpSlotsView(library: library, connection: connection, save: { slotRequest = $0 })
                 } else if selection == "shelf:discover" || selection == "shelf:favorites" {
