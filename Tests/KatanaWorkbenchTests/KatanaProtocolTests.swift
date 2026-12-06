@@ -36,11 +36,10 @@ final class KatanaProtocolTests: XCTestCase {
         XCTAssertEqual(original.data[34],1)
         XCTAssertEqual(modified.data[34],0)
         XCTAssertEqual(original.data[64],11)
-        XCTAssertEqual(modified.data[64],0)
+        XCTAssertEqual(modified.data[64],11)
         XCTAssertEqual(original.data[90],50)
         XCTAssertEqual(modified.data[90],50)
-        XCTAssertTrue(KatanaProtocol.katana50Patch1Padding.allSatisfy { modified.data[$0] == 0 })
-        XCTAssertEqual(zip(original.data,modified.data).filter { $0 != $1 }.count,2)
+        XCTAssertEqual(zip(original.data,modified.data).filter { $0 != $1 }.count,1)
         XCTAssertThrowsError(try KatanaProtocol.blocks(from:data,tone:1))
         var root = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
         root["device"] = "KATANA Gen3"

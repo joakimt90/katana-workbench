@@ -78,16 +78,11 @@ enum KatanaProtocol {
         return blocks
     }
 
-    static let katana50Patch1Padding = 50..<84
-
     static func adaptedFor50(_ blocks: [KatanaBlock]) -> [KatanaBlock] {
         blocks.map { block in
             var result = block
             if result.key == "UserPatch%Patch_1" {
                 result.data[34] = 0
-                for index in katana50Patch1Padding where result.data.indices.contains(index) {
-                    result.data[index] = 0
-                }
             }
             return result
         }
