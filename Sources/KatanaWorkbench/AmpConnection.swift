@@ -19,6 +19,8 @@ final class AmpConnection: ObservableObject {
     @Published private(set) var slotNames: [AmpSlot: String] = [:]
     @Published private(set) var slotSave: SlotStore.Saved?
     @Published private(set) var slotSaveProven: Bool
+    @Published private(set) var patch1AuditProgress: String?
+    @Published private(set) var patch1AuditRecords: [Patch1AuditRecord] = []
     @Published var errorMessage: String?
     @Published var keepVolume: Bool {
         didSet { preferences.set(keepVolume, forKey: "keepChannelVolume") }
@@ -109,6 +111,7 @@ final class AmpConnection: ObservableObject {
         var notice: String? = nil
         var slots: [AmpSlot: String]? = nil
         var slotSave: SlotStore.Saved? = nil
+        var patch1AuditRecords: [Patch1AuditRecord]? = nil
     }
     nonisolated static let effectOffsets: [(String,Int)] = [("Booster",0x10),("MOD",0x100),("FX",0x300),("Delay",0x500),("Reverb",0x540)]
     nonisolated private static func effectState(_ wire: KatanaTransport) throws -> [String:Bool] {
@@ -118,7 +121,7 @@ final class AmpConnection: ObservableObject {
     }
 
     private func perform(
-        reportErrors: Bool = true, toneID: String? = nil, automatic: Bool = false,
+        reportErrors: Bool = true, toneID: String? = nil, automatic: Bool = false, label: String? = nil,
         _ operation: @escaping (KatanaTransport) throws -> Result
     ) {
         guard !checking else { return }
@@ -129,7 +132,7 @@ final class AmpConnection: ObservableObject {
         } else {
             operationID = UUID()
             checking = true
-            operationLabel = toneID == nil ? "Working with amp…" : "Quietly loading tone…"
+            operationLabel = label ?? (toneID == nil ? "Working with amp…" : "Quietly loading tone…")
             errorMessage = nil
             issue = nil
             notice = nil
@@ -142,7 +145,11 @@ final class AmpConnection: ObservableObject {
         if ports != availablePorts { ports = availablePorts }
         Task {
             defer {
-                if automatic { backgroundRead = false } else { checking = false; operationLabel = nil }
+                if automatic { backgroundRead = false } else {
+                    checking = false
+                    operationLabel = nil
+                    if label != nil { patch1AuditProgress = nil }
+                }
             }
             do {
                 let result: Result = try await withCheckedThrowingContinuation { continuation in
@@ -167,6 +174,10 @@ final class AmpConnection: ObservableObject {
                     slotSave = save
                     slotSaveProven = true
                     preferences.set(true, forKey: "slotSaveProven")
+                }
+                if let records = result.patch1AuditRecords {
+                    patch1AuditRecords = records
+                    patch1AuditProgress = nil
                 }
                 if issue != nil { issue = nil }
                 if automatic {
@@ -242,6 +253,36 @@ final class AmpConnection: ObservableObject {
             return Result(name:KatanaProtocol.name(in:target),controls:controls,
                 message:"Loaded into temporary memory and read back successfully." + volumeMessage + " Saved channels are unchanged. Send/Return is off for the Katana-50 MkII.",backup:backup,effects:try Self.effectState(wire),
                 notice:keptVolume.map { "Loaded · volume kept at \($0)" } ?? "Loaded · preset volume applied")
+        }
+    }
+
+    func auditPatch1(_ groups: [TonePatch1Group]) {
+        guard canLoad, !groups.isEmpty else { return }
+        patch1AuditProgress = "Preparing temporary-tone backup…"
+        let progress: (Int, Int) -> Void = { [weak self] current, total in
+            Task { @MainActor in self?.patch1AuditProgress = "Checking Patch_1 payload \(current) of \(total)…" }
+        }
+        let folder = backupFolder
+        perform(toneID: loadedToneID, label: "Quietly checking Patch_1…") { wire in
+            _ = try wire.identify()
+            let templates = [
+                KatanaBlock(key: "UserPatch%PatchName", address: KatanaProtocol.temporary, data: Array(repeating: 0, count: 16)),
+                KatanaBlock(key: "UserPatch%Patch_0", address: KatanaProtocol.temporary + KatanaProtocol.address(0x0010), data: Array(repeating: 0, count: 72)),
+                KatanaBlock(key: "UserPatch%Patch_1", address: KatanaProtocol.temporary + KatanaProtocol.address(0x0540), data: Array(repeating: 0, count: 91))
+            ]
+            let previous = try wire.snapshot(templates)
+            let backup = try Self.save(previous, in: folder)
+            let records = try Self.applyPatch1Audit(groups, original: previous, wire: wire, backup: backup, progress: progress)
+            let name = try wire.read(address: KatanaProtocol.temporary, count: 16)
+            let controls = try wire.read(address: KatanaProtocol.temporary + 16, count: 72)
+            let failed = records.filter { $0.status != .retained }.count
+            let notRun = groups.count - records.count
+            let summary = "Patch_1 readback checked \(records.count) of \(groups.count) unique payloads; \(failed) were not confirmed. The original temporary tone and volume were restored and verified. Saved channels were not changed."
+            let detail = notRun == 0 ? summary : "\(summary) \(notRun) payloads were not run after an amp communication problem."
+            return Result(name: String(decoding: name, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+                controls: controls, message: detail, effects: try Self.effectState(wire),
+                notice: notRun == 0 ? "Patch_1 check complete · temporary tone restored" : "Patch_1 check stopped · temporary tone restored",
+                patch1AuditRecords: records)
         }
     }
 
@@ -373,6 +414,86 @@ final class AmpConnection: ObservableObject {
         }
     }
 
+    nonisolated static func applyPatch1Audit(
+        _ groups: [TonePatch1Group], original: [KatanaBlock], wire: KatanaDeviceIO,
+        backup: URL, now: Date = Date(), progress: ((Int, Int) -> Void)? = nil
+    ) throws -> [Patch1AuditRecord] {
+        let patch0Key = "UserPatch%Patch_0"
+        let patch1Key = "UserPatch%Patch_1"
+        let expectedPatch1Address = KatanaProtocol.temporary + KatanaProtocol.address(0x0540)
+        guard let originalPatch0 = original.first(where: { $0.key == patch0Key }),
+              originalPatch0.data.count == 72,
+              originalPatch0.address == KatanaProtocol.temporary + 16,
+              let originalPatch1 = original.first(where: { $0.key == patch1Key }),
+              originalPatch1.data.count == 91,
+              originalPatch1.address == expectedPatch1Address,
+              originalPatch0.data[KatanaProtocol.channelVolumeOffset] <= 100,
+              !groups.isEmpty,
+              Set(groups.map(\.payloadHash)).count == groups.count,
+              groups.allSatisfy({ $0.block.key == patch1Key && $0.block.address == expectedPatch1Address &&
+                  $0.block.data.count == 91 && $0.block.data.allSatisfy({ $0 < 128 }) &&
+                  ToneFileAudit.digest($0.block.data) == $0.payloadHash }) else {
+            throw KatanaError.message("Patch_1 audit inputs failed validation. Nothing was sent.")
+        }
+
+        let originalVolume = KatanaBlock(key: patch0Key,
+            address: originalPatch0.address + KatanaProtocol.channelVolumeOffset,
+            data: [originalPatch0.data[KatanaProtocol.channelVolumeOffset]])
+        let silentVolume = KatanaBlock(key: patch0Key, address: originalVolume.address, data: [0])
+        do {
+            try wire.writeTemporary([silentVolume])
+            try wire.verify([silentVolume])
+        } catch {
+            let failure = error.localizedDescription
+            do { try wire.writeTemporary([originalVolume]); try wire.verify([originalVolume]) }
+            catch { throw KatanaError.message("Could not mute the amp for the Patch_1 check or restore its volume. Use backup at \(backup.path). \(error.localizedDescription)") }
+            throw KatanaError.message("Patch_1 check did not start; the original volume was restored. \(failure)")
+        }
+
+        var records: [Patch1AuditRecord] = []
+        for (index, group) in groups.enumerated() {
+            progress?(index + 1, groups.count)
+            var candidateError: String?
+            do {
+                try wire.writeTemporary([group.block])
+                try wire.verify([group.block])
+            } catch {
+                candidateError = error.localizedDescription
+            }
+
+            do {
+                try wire.writeTemporary([originalPatch1])
+                try wire.verify([originalPatch1])
+            } catch {
+                throw KatanaError.message("Patch_1 check could not restore the original tone. Use backup at \(backup.path). \(error.localizedDescription)")
+            }
+
+            if let candidateError {
+                let isMismatch = candidateError.hasPrefix("The amp did not retain these blocks: Patch_1")
+                let status: Patch1AuditRecord.Status = isMismatch ? .notRetained : .inconclusive
+                records.append(Patch1AuditRecord(payloadHash: group.payloadHash,
+                    representativeTone: group.representativeTone, status: status,
+                    details: candidateError, testedAt: now))
+                if !isMismatch { break }
+            } else {
+                records.append(Patch1AuditRecord(payloadHash: group.payloadHash,
+                    representativeTone: group.representativeTone, status: .retained,
+                    details: "The amp retained all 91 Patch_1 bytes. This checks the block only, not the full tone or its sound.",
+                    testedAt: now))
+            }
+        }
+
+        do {
+            try wire.writeTemporary([originalPatch1])
+            try wire.verify([originalPatch1])
+            try wire.writeTemporary([originalVolume])
+            try wire.verify([originalVolume])
+        } catch {
+            throw KatanaError.message("Patch_1 check could not restore and verify the original temporary tone and volume. Use backup at \(backup.path). \(error.localizedDescription)")
+        }
+        return records
+    }
+
     nonisolated private static func save(_ blocks:[KatanaBlock], in folder:URL) throws -> URL {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         let url = folder.appendingPathComponent("temporary-"+String(Int(Date().timeIntervalSince1970))+"-"+UUID().uuidString+".json")
@@ -436,6 +557,9 @@ enum ConnectionIssue: Equatable {
             ("Transfer failed", .loadFailed(restored: true)),
             ("Control change failed", .controlFailed(restored: false)),
             ("Effect change failed", .controlFailed(restored: false)),
+            ("Patch_1 check could not restore", .loadFailed(restored: false)),
+            ("Patch_1 audit inputs", .refused),
+            ("Fx(1) has", .refused),
             ("The amp did not retain", .controlFailed(restored: true)),
             ("Could not preserve channel volume", .refused), ("Backup verification failed", .refused),
             ("Empty backup", .refused), ("Backup contains invalid", .refused), ("Refused a write outside", .refused),

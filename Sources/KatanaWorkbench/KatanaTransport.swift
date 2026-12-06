@@ -168,7 +168,19 @@ final class KatanaTransport: KatanaDeviceIO, KatanaSlotIO {
     func verify(_ blocks: [KatanaBlock]) throws {
         let actual = try snapshot(blocks)
         guard actual == blocks else {
-            let differing = zip(actual,blocks).filter { $0 != $1 }.map { $1.key.replacingOccurrences(of:"UserPatch%",with:"") }
+            let differing = zip(actual,blocks).compactMap { readback, expected -> String? in
+                guard readback != expected else { return nil }
+                let name = expected.key.replacingOccurrences(of: "UserPatch%", with: "")
+                let offsets = zip(readback.data, expected.data).enumerated().compactMap { index, pair in
+                    pair.0 == pair.1 ? nil : index
+                }
+                guard name == "Patch_1", !offsets.isEmpty else { return name }
+                let details = offsets.prefix(8).map { index in
+                    String(format: "%d expected %02X, got %02X", index, expected.data[index], readback.data[index])
+                }.joined(separator: "; ")
+                let remaining = offsets.count > 8 ? "; and \(offsets.count - 8) more" : ""
+                return "Patch_1 (\(details)\(remaining))"
+            }
             throw KatanaError.message("The amp did not retain these blocks: \(differing.joined(separator:", ")).")
         }
     }

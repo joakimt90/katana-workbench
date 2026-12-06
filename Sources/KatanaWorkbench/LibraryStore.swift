@@ -15,6 +15,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var hiddenLivesetIDs: Set<String> = []
     @Published private(set) var hiddenToneIDs: Set<String> = []
     @Published private(set) var failedImports: [FailedImport] = []
+    @Published private(set) var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
     @Published var errorMessage: String?
     @Published var folderImportReport: String?
 
@@ -41,6 +42,7 @@ final class LibraryStore: ObservableObject {
                 hiddenLivesetIDs = index.hiddenLivesetIDs
                 hiddenToneIDs = index.hiddenToneIDs
                 failedImports = index.failedImports
+                patch1AuditRecords = index.patch1AuditRecords
             }
         } catch {
             canWrite = false
@@ -255,6 +257,20 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func recordPatch1Audit(_ records: [Patch1AuditRecord]) {
+        guard canWrite, !records.isEmpty else { return }
+        var updated = patch1AuditRecords
+        for record in records { updated[record.payloadHash] = record }
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          patch1AuditRecords: updated)
+            patch1AuditRecords = updated
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not save Patch_1 audit results: \(error.localizedDescription)"
+        }
+    }
+
     func sortedLivesets() -> [ImportedLiveset] {
         livesets.filter { !hiddenLivesetIDs.contains($0.id) }.sorted {
             $0.originRank != $1.originRank ? $0.originRank < $1.originRank
@@ -385,12 +401,14 @@ final class LibraryStore: ObservableObject {
                            names: [String: String]? = nil, savedCollections: [ToneCollection]? = nil,
                            categories: [String: ToneCategory]? = nil,
                            hiddenLivesets: Set<String>? = nil, hiddenTones: Set<String>? = nil,
-                           importFailures: [FailedImport]? = nil) throws {
+                           importFailures: [FailedImport]? = nil,
+                           patch1AuditRecords: [String: Patch1AuditRecord]? = nil) throws {
         try JSONEncoder().encode(LibraryIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
             displayNames: names ?? displayNames, collections: savedCollections ?? collections,
             toneCategories: categories ?? toneCategories,
             hiddenLivesetIDs: hiddenLivesets ?? hiddenLivesetIDs, hiddenToneIDs: hiddenTones ?? hiddenToneIDs,
-            failedImports: importFailures ?? failedImports))
+            failedImports: importFailures ?? failedImports,
+            patch1AuditRecords: patch1AuditRecords ?? self.patch1AuditRecords))
             .write(to: indexURL, options: .atomic)
     }
 

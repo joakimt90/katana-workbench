@@ -16,7 +16,9 @@ Connect USB and power on the amp. Open the app: it reads the current tone automa
 
 **Quick amp controls and footswitch guide (build 25).** Amp controls are available as a compact sidebar popover from any page and as the full control panel on Connection. Both use the same live state; sliders write when released and effect toggles write immediately. The Slots & FS-6 page maps Switch A to Bank A/B and Switch B to CH1/CH2, then shows how those choices select the four saved channels. Both FS-6 switches must be set to FS-5L (LATCH); use the A+B output with a stereo TRS cable for both switches. A mono cable carries one switch only.
 
-**Header and release label (build 27).** The app window title shows the product name first, followed by its version (for example, “Katana Workbench v1.15”). The bundle version and Git release tag identify the installed build.
+**Preset audit (build 28).** Connection includes a local tone-file audit that checks imported livesets for supported Katana MkII structure and transfer-safe blocks, reports converted drafts separately, refreshes failed-import reasons and groups tones that share identical `Patch_1` bytes. The optional amp check writes each unique `Patch_1` payload to temporary memory, reads it back, and restores the original temporary block and channel volume. It never writes saved channels and does not test the full preset or whether it sounds good. Stop the check if USB becomes unreliable; a restoration failure names the local backup to use.
+
+**Header and release label (build 28).** The app window title shows the product name first, followed by its version (for example, “Katana Workbench v1.16”). The bundle version and Git release tag identify the installed build.
 
 **Discover in build 15.** Imported packs are hidden by default when their normalized filenames uniquely match a curated title. Matching .tsl files in Tone_files are marked ready to import. "Show packs in library" reveals owned listings. This filename matching does not prove source identity; imported livesets do not yet store their BOSS source IDs.
 

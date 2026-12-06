@@ -65,7 +65,12 @@ enum KatanaProtocol {
             let key = "UserPatch%" + name
             guard let encoded = params[key] else { continue }
             let data = encoded.compactMap { UInt8($0,radix:16) }
-            guard sizes.contains(data.count), data.count == encoded.count, data.allSatisfy({ $0 < 128 }) else { throw KatanaError.message("Invalid parameter bytes in \(name).") }
+            guard data.count == encoded.count else { throw KatanaError.message("\(name) contains a value that is not valid hexadecimal.") }
+            guard sizes.contains(data.count) else {
+                let expected = sizes.map(String.init).joined(separator: " or ")
+                throw KatanaError.message("\(name) has \(data.count) bytes; Katana MkII expects \(expected).")
+            }
+            guard data.allSatisfy({ $0 < 128 }) else { throw KatanaError.message("\(name) contains a byte above the 7-bit MIDI range.") }
             blocks.append(KatanaBlock(key:key,address:temporary + address(offset),data:data))
         }
         let required = ["PatchName","Patch_0","Fx(1)","Fx(2)","Delay(1)","Delay(2)","Patch_1","Patch_2"]

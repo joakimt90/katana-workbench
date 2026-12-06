@@ -1,10 +1,12 @@
 import SwiftUI
 
 struct ConnectionSetupView: View {
+    @ObservedObject var library: LibraryStore
     @ObservedObject var connection: AmpConnection
     let metalTest: ImportedLiveset?
     let loadTest: (ImportedLiveset) -> Void
     @State private var showsDetails = false
+    @State private var showsToneAudit = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -68,6 +70,13 @@ struct ConnectionSetupView: View {
                     }
                 }
                 Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Preset audit").font(.title2.bold())
+                    Text("Check imported files locally, then optionally read back unique Patch_1 blocks on the amp. No guitar playing is needed.")
+                        .foregroundStyle(.secondary)
+                    Button("Open tone audit…") { showsToneAudit = true }
+                }
+                Divider()
                 AmpControlsView(connection: connection)
                     .id("amp-controls")
                 Divider()
@@ -87,6 +96,9 @@ struct ConnectionSetupView: View {
             }
             .frame(maxWidth:.infinity,alignment:.leading)
         }
+        }
+        .sheet(isPresented: $showsToneAudit) {
+            ToneAuditView(library: library, connection: connection)
         }
     }
 

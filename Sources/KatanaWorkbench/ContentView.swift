@@ -142,7 +142,7 @@ struct ContentView: View {
         } detail: {
             Group {
                 if selection == "amp:connect" {
-                    ConnectionSetupView(connection: connection,
+                    ConnectionSetupView(library: library, connection: connection,
                         metalTest: library.sortedLivesets().first { item in
                             item.toneNames.indices.contains { item.toneNames[$0] == "5150" && !library.isHidden(item, index: $0) }
                         },

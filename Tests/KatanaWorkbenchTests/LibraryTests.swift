@@ -4,6 +4,22 @@ import XCTest
 @testable import KatanaWorkbench
 
 final class LibraryTests: XCTestCase {
+    @MainActor
+    func testPatch1AuditResultsPersistByPayloadHashAndLegacyIndexesStillDecode() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = LibraryStore(folder: folder)
+        let record = Patch1AuditRecord(payloadHash: String(repeating: "a", count: 64),
+            representativeTone: "Metal test", status: .notRetained,
+            details: "Amp did not retain Patch_1 byte 87.", testedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        store.recordPatch1Audit([record])
+
+        let reopened = LibraryStore(folder: folder)
+        XCTAssertEqual(reopened.patch1AuditRecords[record.payloadHash], record)
+        let legacy = try JSONDecoder().decode(LibraryIndex.self, from: Data(#"{"livesets":[]}"#.utf8))
+        XCTAssertTrue(legacy.patch1AuditRecords.isEmpty)
+    }
+
     func testFolderBatchValidatesAllTonesAndPreservesOriginals() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -409,7 +425,7 @@ final class LibraryTests: XCTestCase {
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
         XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.15")
+        XCTAssertEqual(Release.windowTitle, "Katana Workbench v1.16")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
