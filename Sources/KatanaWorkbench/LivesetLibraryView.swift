@@ -302,10 +302,13 @@ struct LivesetLibraryView: View {
                         Button(tag.rawValue) { tagFilter = tagFilter == tag.rawValue ? nil : tag.rawValue }
                     }
                 } label: {
-                    Label(tagFilter ?? "Tags", systemImage: "number")
+                    Image(systemName: tagFilter == nil ? "number" : "number.circle.fill")
                 }
                 .controlSize(.small)
-                .help("Filter by optional tags")
+                .menuIndicator(.hidden)
+                .frame(width: 28)
+                .accessibilityLabel(tagFilter.map { "Tag filter: \($0)" } ?? "Filter by tags")
+                .help(tagFilter.map { "Filter by tag: \($0)" } ?? "Filter by optional tags")
                 Menu {
                     Button("All sources") { sourceFilter = nil }
                     if !sourceLivesets.isEmpty { Divider() }
@@ -641,10 +644,13 @@ struct LivesetLibraryView: View {
             .accessibilityLabel("More actions for \(tone.name)")
             .help("Save to an amp slot or hide this tone")
 
-            Button("Load on amp") { loadTone(tone.item, tone.index) }
+            Button { loadTone(tone.item, tone.index) } label: {
+                Label("Load", systemImage: "speaker.wave.2.fill")
+            }
                 .disabled(!connection.canLoad)
                 .help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp")
                 .accessibilityLabel("Load \(tone.name) on amp")
+                .controlSize(.regular)
         }
         .controlSize(.small)
     }
@@ -653,7 +659,7 @@ struct LivesetLibraryView: View {
         let active = !connection.checking && connection.loadedToneID == tone.id
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                toneLabel(tone, showSource: false)
+                toneLabel(tone, showSource: false, emphasizedTitle: true)
                 Spacer(minLength: 4)
                 ToneFavoriteButton(library: library, item: tone.item, index: tone.index)
             }
@@ -673,7 +679,7 @@ struct LivesetLibraryView: View {
         .background(category.tint.opacity(active ? 0.20 : 0.09), in: RoundedRectangle(cornerRadius: 7))
     }
 
-    private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false) -> some View {
+    private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false, emphasizedTitle: Bool = false) -> some View {
         let defaultSource = library.displayName(for: tone.item)
         let filenameSource = (tone.item.filename as NSString).deletingPathExtension
         let source = !term.isEmpty && !tone.name.localizedCaseInsensitiveContains(term) &&
@@ -681,7 +687,10 @@ struct LivesetLibraryView: View {
         let showName = showSource && source != tone.name
         let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         return layout {
-            Text(tone.name).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+            Text(tone.name)
+                .font(emphasizedTitle ? .system(size: 15, weight: .semibold) : .body.weight(.medium))
+                .lineLimit(1)
+                .layoutPriority(1)
             if let origin = tone.item.origin {
                 OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index))
             }
