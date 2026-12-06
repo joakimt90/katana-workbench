@@ -101,7 +101,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.regularMaterial)
             }
-            .navigationTitle("Katana Workbench")
+            .navigationTitle(Release.windowTitle)
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
                 ToolbarItemGroup(placement: .confirmationAction) {
@@ -137,10 +137,6 @@ struct ContentView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                         .help("More amp actions: quiet load, check amp, and connection details")
                         .accessibilityLabel("More amp actions")
-                }
-                ToolbarItem(placement: .navigation) {
-                    Text(Release.ticker).font(.headline).foregroundStyle(.secondary)
-                        .accessibilityLabel("Version \(Release.version)")
                 }
             }
         } detail: {
