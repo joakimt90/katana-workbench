@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.14"
+    static let version = "1.15"
     static var ticker: String { "v" + version }
     static var windowTitle: String { "Katana Workbench " + ticker }
 }
@@ -13,7 +13,7 @@ struct KatanaWorkbenchApp: App {
     @StateObject private var connection = AmpConnection()
 
     var body: some Scene {
-        WindowGroup("Katana Workbench") {
+        WindowGroup(Release.windowTitle) {
             ContentView(library: library, connection: connection)
                 .frame(minWidth: 860, minHeight: 560)
         }
