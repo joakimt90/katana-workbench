@@ -22,12 +22,12 @@ struct ContentView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 sidebarHeading("Sound library")
-                sidebarLink("Livesets", systemImage: "books.vertical", tint: .indigo, tag: "shelf:livesets")
-                sidebarLink("Discover", systemImage: "sparkle.magnifyingglass", tint: .teal, tag: "shelf:discover")
-                sidebarLink("Favorites", systemImage: "heart", tint: .pink, tag: "shelf:favorites")
+                sidebarLink("Livesets", systemImage: "books.vertical", tint: .brandOrange, tag: "shelf:livesets")
+                sidebarLink("Discover", systemImage: "sparkle.magnifyingglass", tint: .gray, tag: "shelf:discover")
+                sidebarLink("Favorites", systemImage: "heart", tint: .brandOrange, tag: "shelf:favorites")
                 sidebarHeading("Amp")
-                sidebarLink("Connection", systemImage: "cable.connector", tint: .green, tag: "amp:connect")
-                sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .purple, tag: "amp:setup")
+                sidebarLink("Connection", systemImage: "cable.connector", tint: connection.currentName == nil ? Color.gray : Color.brandOrange, tag: "amp:connect")
+                sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .gray, tag: "amp:setup")
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -37,7 +37,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.orange)
+                    .tint(.brandOrange)
                     .help("Quick controls for the current temporary tone. Sliders write when released; effects switch immediately.")
                     .popover(isPresented: $showsAmpControls, arrowEdge: .trailing) {
                         AmpControlsView(connection: connection, compact: true, showConnection: {
@@ -51,7 +51,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.mint)
+                    .tint(.gray)
                     .popover(isPresented: $showsTuner, arrowEdge: .trailing) {
                         TunerPopover(connection: connection, showConnection: {
                             showsTuner = false
@@ -66,7 +66,7 @@ struct ContentView: View {
                     Text(connection.currentName ?? "No tone verified")
                         .font(.callout.weight(.semibold)).lineLimit(1).help(connection.currentName ?? connection.stateLine)
                     HStack(spacing: 6) {
-                        Circle().fill(connection.currentName == nil ? Color.orange : Color.green).frame(width: 7, height: 7)
+                        Circle().fill(connection.currentName == nil ? Color.gray : Color.brandOrange).frame(width: 7, height: 7)
                         Text(connection.checking ? "Connecting…" : connection.currentName == nil ? "Disconnected" : "Connected")
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             .help(connection.stateLine)

@@ -266,7 +266,7 @@ struct SoundShelfView: View {
                     .background(pick.style.category.tint.opacity(0.18), in: Capsule())
                 Button { library.toggleFavorite(pick.id) } label: {
                     Image(systemName: library.favoriteIDs.contains(pick.id) ? "heart.fill" : "heart")
-                        .foregroundStyle(library.favoriteIDs.contains(pick.id) ? .red : .secondary)
+                        .foregroundStyle(library.favoriteIDs.contains(pick.id) ? Color.brandOrange : Color.secondary)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(library.favoriteIDs.contains(pick.id) ? "Remove \(pick.title) from favorites" : "Add \(pick.title) to favorites")
@@ -348,7 +348,7 @@ struct ToneFavoriteButton: View {
         let action = favorite ? "Remove from favorites" : "Add to favorites"
         Button { library.toggleFavorite(id) } label: {
             Image(systemName: favorite ? "heart.fill" : "heart")
-                .foregroundStyle(favorite ? Color.red : Color.primary.opacity(0.82))
+                .foregroundStyle(favorite ? Color.brandOrange : Color.primary.opacity(0.82))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }

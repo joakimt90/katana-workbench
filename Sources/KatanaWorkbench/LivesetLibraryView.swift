@@ -425,7 +425,7 @@ struct LivesetLibraryView: View {
                             sectionTitle("Collections")
                             ForEach(collections) { collection in
                                 libraryRow(collection.name, count: resolved(collection).count, icon: "square.stack",
-                                           tint: .purple, target: .collection(collection.id))
+                                           tint: .gray, target: .collection(collection.id))
                             }
                         }
                         if !sets.isEmpty {
@@ -457,7 +457,7 @@ struct LivesetLibraryView: View {
                 .help(item.filename)
             let favorite = library.favoriteIDs.contains("liveset:" + item.id)
             Button { library.toggleFavorite("liveset:" + item.id) } label: {
-                Image(systemName: favorite ? "heart.fill" : "heart").foregroundStyle(favorite ? Color.red : Color.primary.opacity(0.82))
+                Image(systemName: favorite ? "heart.fill" : "heart").foregroundStyle(favorite ? Color.brandOrange : Color.primary.opacity(0.82))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("\(favorite ? "Remove" : "Add") \(library.displayName(for: item)) \(favorite ? "from" : "to") favorites")

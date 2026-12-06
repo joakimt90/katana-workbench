@@ -17,7 +17,7 @@ struct ConnectionSetupView: View {
                     Label(connection.checking ? "Checking Katana…" : connection.currentName == nil ? (connection.issue?.line ?? "Katana not connected") : "Katana connected",
                           systemImage: connection.currentName == nil ? "cable.connector" : "checkmark.circle.fill")
                         .font(.headline)
-                        .foregroundStyle(connection.currentName == nil ? .orange : .green)
+                        .foregroundStyle(connection.currentName == nil ? Color.secondary : Color.brandOrange)
                     if connection.currentName == nil {
                         if connection.issue == nil || connection.issue == .unplugged {
                             VStack(alignment: .leading, spacing: 8) {

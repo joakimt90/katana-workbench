@@ -41,7 +41,7 @@ struct AmpControlsView: View {
                 VStack(spacing: compact ? 5 : 8) {
                     ForEach(Array(zip(["Gain", "Bass", "Middle", "Treble", "Presence", "Channel volume"], [18, 20, 21, 22, 23, 24])), id: \.0) { label, offset in
                         ControlRow(title: label, value: Int(controls[offset]), busy: connection.checking,
-                                   tint: offset == 18 ? .orange : offset == 24 ? .teal : .accentColor,
+                                   tint: .brandOrange,
                                    compact: compact) {
                             connection.setControl(offset: offset, value: $0)
                         }
@@ -49,7 +49,7 @@ struct AmpControlsView: View {
                 }
                 .padding(compact ? 8 : 12)
                 .frame(maxWidth: compact ? .infinity : 540)
-                .background(.teal.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .background(Color.brandOrange.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                 if !connection.effects.isEmpty {
                     Text("Effects").font(compact ? .caption.weight(.semibold) : .headline)
                     if compact {
@@ -84,7 +84,7 @@ struct AmpControlsView: View {
             Toggle(name, isOn: Binding(get: { enabled }, set: { connection.setEffect(name, enabled: $0) }))
                 .toggleStyle(.button)
                 .buttonStyle(.bordered)
-                .tint(enabled ? .teal : .secondary)
+                .tint(enabled ? Color.brandOrange : Color.secondary)
                 .controlSize(.small)
                 .accessibilityValue(enabled ? "On" : "Off")
                 .disabled(connection.checking)
