@@ -6,7 +6,7 @@ A native macOS preset library and direct USB/MIDI controller for Joakim's BOSS K
 
 **Tuner (build 19).** The sidebar button opens a chromatic A440 tuner using the Katana USB dry guitar channels. It listens only while the popover is open, saves no audio and changes no amp settings. First use asks macOS for audio input access. On 5 December 2026, Joakim reported completing the live tuner test; the exact displayed note and cents were not recorded in this handoff.
 
-**Brand icon (build 23).** The macOS icon uses a full-bleed charcoal amp and katana artwork so Finder's system mask produces a dark rounded tile without a pale transparent-corner surround. The artwork is enlarged to remain legible at small sizes.
+**Brand icon (build 34).** The macOS icon uses Joakim's supplied transparent amp-and-katana logo at `assets/branding/katanaworkbench_logo.png`. The second supplied logo is retained as a source asset for a separately reviewed in-app brand treatment.
 
 **Library and connection polish (build 20).** Hide a tone or liveset from its action menu after confirmation. Manage library restores hidden items; the source `.tsl` and Workbench's imported copy stay intact. Failed imports appear in a separate File errors list with the error, Retry and Hide/Show controls. Scanning `Tone_files` refreshes that list. Hidden items stay hidden across rescans and app restarts. Connection leads with status and a retry action; technical details are folded away. All tones reports the filtered count and uses wider cards. Slot cards distinguish a live unread slot from a local backup and show the backup timestamp. The tuner gives an offline path to Connection. Discover labels already imported and downloaded packs more clearly; Attach audio lives under More.
 
@@ -18,7 +18,7 @@ Connect USB and power on the amp. Open the app: it reads the current tone automa
 
 **Preset audit (build 33).** Connection includes local file checks for MkII structure, supported blocks, lengths and MIDI-safe bytes. It separates failed imports from valid converted drafts and groups identical transfer payloads. The optional Patch_1 check tests that block alone; it does not prove a full preset will load. The full-tone check tests each distinct converted draft as Workbench transfers it: channel volume is set to zero, every preset block is read back, and the original temporary tone and volume are restored and verified after each attempt. Failed file scans and current-version amp readback failures are excluded from All tones. The All tones banner offers a reversible bulk hide from the full library; hidden items can be restored in Manage library. The check never writes saved channels and does not audition sound quality. Results are versioned in the library index.
 
-**Header and release label (build 33).** The app window title shows the product name first, followed by its version (for example, “Katana Workbench v1.21”). The bundle version and Git release tag identify the installed build.
+**Header and release label (build 34).** The app window title shows the product name first, followed by its version (for example, “Katana Workbench v1.22”). The bundle version and Git release tag identify the installed build.
 
 **Discover in build 15.** Imported packs are hidden by default when their normalized filenames uniquely match a curated title. Matching .tsl files in Tone_files are marked ready to import. "Show packs in library" reveals owned listings. This filename matching does not prove source identity; imported livesets do not yet store their BOSS source IDs.
 
