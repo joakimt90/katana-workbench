@@ -2,6 +2,34 @@
 
 A native macOS preset library and direct USB/MIDI controller for Joakim's BOSS Katana-50 MkII. Tone Studio is no longer required to read the current tone, load a downloaded MkII preset, adjust basic controls, switch effects on/off, or restore the previous temporary tone.
 
+## Screenshots — Preview v1.28-b40
+
+Real disconnected state, nothing faked. Dark mode, 1440×900.
+
+### 1. Slots & FS-6
+![Slots & FS-6 — Restore backup, orange FS-6 toggles](docs/screenshots/01_slots.png)
+`Restore backup` everywhere, orange FS-6 bank / channel toggles, one global disconnected state.
+
+### 2. Connection
+![Connection — Retry connection in orange](docs/screenshots/02_connection.png)
+`Retry connection` is orange, everything else graphite. Amp not found = orange warning.
+
+### 3. Favorites
+![Favorites — orange hearts, orange Load on amp](docs/screenshots/03_favorites.png)
+Hearts: outline grey → orange filled, never red. Red `KATANA` is brand only.
+
+### 4. Discover
+![Discover — downloaded vs not downloaded](docs/screenshots/04_discover.png)
+Not downloaded = orange `Source & download`, Downloaded = graphite `Import pack` + check.
+
+### 5. All tones
+![All tones — orange Load, dismissible category banner](docs/screenshots/05_all_tones.png)
+`Load` orange on focused card, orange hearts, category suggestions banner is dismissible.
+
+### 6. Livesets
+![Livesets — clean collections view](docs/screenshots/06_livesets.png)
+Orange `Livesets` pill, grey outline hearts, clean collections list.
+
 ## Use
 
 **Tuner (build 19).** The sidebar button opens a chromatic A440 tuner using the Katana USB dry guitar channels. It listens only while the popover is open, saves no audio and changes no amp settings. First use asks macOS for audio input access. On 5 December 2026, Joakim reported completing the live tuner test; the exact displayed note and cents were not recorded in this handoff.
