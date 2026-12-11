@@ -4,6 +4,7 @@ struct LivesetLibraryView: View {
     enum Route: Equatable { case liveset(String); case collection(UUID) }
     private enum LibraryMode: String, CaseIterable, Identifiable { case livesets = "Tones"; case tones = "All tones"; var id: Self { self } }
     private enum ToneLayout: String { case list, grid }
+    private enum TagFilterMode: String, CaseIterable, Identifiable { case any = "Any effect"; case primary = "Primary effect"; var id: Self { self } }
     private struct Tone: Identifiable { let item: ImportedLiveset; let index: Int; var name: String { item.toneNames[index] }; var id: String { item.toneID(at: index) }; var reference: ToneReference { ToneReference(livesetID: item.id, index: index) } }
     private struct Editor: Identifiable { let id = UUID(); var collectionID: UUID?; var item: ImportedLiveset?; var name = ""; var tones: [ToneReference] = [] }
     @ObservedObject var library: LibraryStore
@@ -16,6 +17,7 @@ struct LivesetLibraryView: View {
     @State private var query = ""
     @State private var categoryFilter: ToneCategory?
     @State private var tagFilters: Set<String> = []
+    @State private var tagFilterMode: TagFilterMode = .any
     @State private var showsTagPopover = false
     @State private var tagSearch = ""
     @State private var sourceFilter: String?
@@ -138,7 +140,7 @@ struct LivesetLibraryView: View {
                     }
                     Button("Clear all") { tagFilters = [] }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(count) \(count == 1 ? "tone" : "tones") match").font(.caption).foregroundStyle(.secondary)
+                    Text("\(tagFilterMode == .primary ? "Primary · " : "")\(count) \(count == 1 ? "tone" : "tones") match").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if count == 0 { ContentUnavailableView("No matching tones", systemImage: "magnifyingglass", description: Text("Try a different category or search term.")) }
@@ -155,6 +157,12 @@ struct LivesetLibraryView: View {
     // MARK: - Tag filter popover (single taxonomy source: TagTaxonomy)
     private var contextTones: [Tone] { tonesInAllTones.filter(matchesNonTagFilters) }
     private func tagCount(for tagName: String) -> Int { contextTones.filter { tone in library.tags(for: tone.item, index: tone.index).contains { $0.caseInsensitiveCompare(tagName) == .orderedSame } }.count }
+    private func tagFilterMatches(_ tone: Tone) -> Bool {
+        let selected = Array(tagFilters)
+        guard !selected.isEmpty else { return true }
+        if tagFilterMode == .primary { return TagTaxonomy.primaryMatches(library.effects(for: tone.item, index: tone.index), selected: selected) }
+        return TagTaxonomy.matches(library.tags(for: tone.item, index: tone.index), selected: selected)
+    }
     private var visibleTags: [ToneTag] {
         let q = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         return TagTaxonomy.allTags.filter { q.isEmpty || $0.rawValue.localizedCaseInsensitiveContains(q) }
@@ -169,6 +177,7 @@ struct LivesetLibraryView: View {
                 if !tagFilters.isEmpty { Button("Clear all") { tagFilters = [] }.buttonStyle(.plain).foregroundStyle(Color.brandOrange) }
                 Button("Done") { showsTagPopover = false }.buttonStyle(.borderedProminent).tint(Color.brandOrange).controlSize(.small)
             }
+            Picker("Effect match", selection: $tagFilterMode) { ForEach(TagFilterMode.allCases) { mode in Text(mode.rawValue).tag(mode) } }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
@@ -237,7 +246,7 @@ struct LivesetLibraryView: View {
     private func toneActions(_ tone: Tone) -> some View {
         Group {
             Menu { let current = library.category(for: tone.item, index: tone.index); if let suggestion = library.suggestedCategories[tone.id] ?? current.legacySuggestion { Button("Accept suggestion: \(suggestion.title) + \((library.suggestedTags[tone.id] ?? (current == .metal ? ["Metal"] : ["Ambient"])).joined(separator: ", "))") { _ = library.confirmClassification(for: tone.reference) }; Divider() } else if !library.hasExplicitCategory(for: tone.item, index: tone.index) { Button("Accept suggestion: \(current.title)") { _ = library.confirmClassification(for: tone.reference) }; Divider() }; ForEach(ToneCategory.primaryCases) { category in Button { library.setCategories([tone.reference: category]) } label: { if current == category { Label(category.title, systemImage: "checkmark") } else { Text(category.title) } } } } label: { Label("Change category", systemImage: "tag").labelStyle(.iconOnly) }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Change category for \(tone.name)").help("Change tone category")
-            Menu { let currentTags = Set(library.tags(for: tone.item, index: tone.index).map { $0.lowercased() }); ForEach(ToneTag.allCases, id: \.self) { tag in let tagName = tag.rawValue; Button { var updated = library.tags(for: tone.item, index: tone.index); if currentTags.contains(tagName.lowercased()) { updated.removeAll { $0.caseInsensitiveCompare(tagName) == .orderedSame } } else { updated.append(tagName) }; _ = library.setTags(updated, for: tone.reference) } label: { if currentTags.contains(tagName.lowercased()) { Label(tagName, systemImage: "checkmark") } else { Text(tagName) } } } } label: { Label("Edit tags", systemImage: "number").labelStyle(.iconOnly) }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Edit tags for \(tone.name)").help("Add or remove descriptive tags")
+            effectEditMenu(tone)
             Menu { Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }.disabled(connection.slotGate != .ready).help(connection.currentName == nil ? "Connect amp to enable" : connection.slotGate.line); Divider(); Button("Hide tone from library…", role: .destructive) { toneToHide = tone } } label: { Image(systemName: "ellipsis") }.menuIndicator(.hidden).fixedSize().accessibilityLabel("More actions for \(tone.name)").help("Save to an amp slot or hide this tone")
             Button { loadTone(tone.item, tone.index) } label: { Label("Load", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.55).disabled(!connection.canLoad).help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp").accessibilityLabel("Load \(tone.name) on amp").controlSize(.regular)
         }.controlSize(.small)
@@ -248,13 +257,48 @@ struct LivesetLibraryView: View {
                 let current = library.category(for: tone.item, index: tone.index)
                 if let suggestion = library.suggestedCategories[tone.id] ?? current.legacySuggestion { Button("Accept suggestion: \(suggestion.title)") { _ = library.confirmClassification(for: tone.reference) }; Divider() } else if !library.hasExplicitCategory(for: tone.item, index: tone.index) { Button("Accept suggestion: \(current.title)") { _ = library.confirmClassification(for: tone.reference) }; Divider() }
                 Section("Category") { ForEach(ToneCategory.primaryCases) { category in Button { library.setCategories([tone.reference: category]) } label: { if current == category { Label(category.title, systemImage: "checkmark") } else { Text(category.title) } } } }
-                Section("Tags") { let currentTags = Set(library.tags(for: tone.item, index: tone.index).map { $0.lowercased() }); ForEach(ToneTag.allCases, id: \.self) { tag in let tagName = tag.rawValue; Button { var updated = library.tags(for: tone.item, index: tone.index); if currentTags.contains(tagName.lowercased()) { updated.removeAll { $0.caseInsensitiveCompare(tagName) == .orderedSame } } else { updated.append(tagName) }; _ = library.setTags(updated, for: tone.reference) } label: { if currentTags.contains(tagName.lowercased()) { Label(tagName, systemImage: "checkmark") } else { Text(tagName) } } } }
+                Menu("Effects") { Section("Primary effect") { effectEditMenuItems(tone, slot: 0) }; Section("Secondary effect") { effectEditMenuItems(tone, slot: 1) } }
                 Divider()
                 Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }.disabled(connection.slotGate != .ready)
                 Button("Hide tone from library…", role: .destructive) { toneToHide = tone }
             } label: { Label("Tone actions", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Tone actions for \(tone.name)").help("Change category, tags, or save to slot")
             Button { loadTone(tone.item, tone.index) } label: { Label("Load", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.55).disabled(!connection.canLoad).help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp").accessibilityLabel("Load \(tone.name) on amp")
         }.controlSize(.small)
+    }
+    @ViewBuilder
+    private func effectEditMenu(_ tone: Tone) -> some View {
+        Menu {
+            Section("Primary effect") { effectEditMenuItems(tone, slot: 0) }
+            Section("Secondary effect") { effectEditMenuItems(tone, slot: 1) }
+        } label: { Label("Edit effects", systemImage: "bolt.horizontal").labelStyle(.iconOnly) }
+            .menuIndicator(.hidden).fixedSize().accessibilityLabel("Edit primary and secondary effects for \(tone.name)").help("Choose one primary effect and one optional secondary effect")
+    }
+    @ViewBuilder
+    private func effectEditMenuItems(_ tone: Tone, slot: Int? = nil) -> some View {
+        let effects = library.effects(for: tone.item, index: tone.index)
+        if let slot {
+            Button("None") { setEffect(nil, slot: slot, for: tone) }
+            ForEach(TagTaxonomy.allTags, id: \.self) { tag in
+                Button { setEffect(tag.rawValue, slot: slot, for: tone) } label: {
+                    let selected = effects.indices.contains(slot) && effects[slot].caseInsensitiveCompare(tag.rawValue) == .orderedSame
+                    if selected { Label(tag.rawValue, systemImage: "checkmark") } else { Text(tag.rawValue) }
+                }
+            }
+        } else {
+            Text("Choose a slot first")
+        }
+    }
+    private func setEffect(_ effect: String?, slot: Int, for tone: Tone) {
+        var effects = library.effects(for: tone.item, index: tone.index)
+        if slot == 0 {
+            if let effect { effects = [effect] + effects.filter { $0.caseInsensitiveCompare(effect) != .orderedSame }.prefix(1) }
+            else { effects = Array(effects.dropFirst()) }
+        } else if let effect, effects.first?.caseInsensitiveCompare(effect) != .orderedSame {
+            effects = Array(effects.prefix(1)) + [effect]
+        } else if slot < effects.count {
+            effects.removeLast()
+        }
+        _ = library.setEffects(effects, for: tone.reference)
     }
     private func toneTile(_ tone: Tone, category: ToneCategory) -> some View {
         let active = !connection.checking && connection.loadedToneID == tone.id
@@ -265,7 +309,7 @@ struct LivesetLibraryView: View {
     }
     private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false, emphasizedTitle: Bool = false) -> some View {
         let defaultSource = library.displayName(for: tone.item); let filenameSource = (tone.item.filename as NSString).deletingPathExtension; let source = !term.isEmpty && !tone.name.localizedCaseInsensitiveContains(term) && tone.item.filename.localizedCaseInsensitiveContains(term) ? filenameSource : defaultSource; let showName = showSource && source != tone.name; let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-        return layout { Text(tone.name).font(emphasizedTitle ? .system(size: 15, weight: .semibold) : .body.weight(.medium)).lineLimit(1).layoutPriority(1); if let origin = tone.item.origin { OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index)) }; ForEach(Array(library.tags(for: tone.item, index: tone.index).prefix(2)), id: \.self) { tag in Text(tag).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: Capsule()) }; if showName { Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1) } }.help("\(tone.name)\nSource: \(defaultSource)\nFile: \(tone.item.filename)").accessibilityLabel("\(tone.name), from \(defaultSource)")
+        return layout { Text(tone.name).font(emphasizedTitle ? .system(size: 15, weight: .semibold) : .body.weight(.medium)).lineLimit(1).layoutPriority(1); if let origin = tone.item.origin { OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index)) }; ForEach(Array(library.effects(for: tone.item, index: tone.index).enumerated()), id: \.offset) { position, effect in Text("\(position == 0 ? "P" : "S") · \(effect)").font(.caption2).foregroundStyle(position == 0 ? Color.brandOrange : .secondary).padding(.horizontal, 5).padding(.vertical, 1).background(position == 0 ? Color.brandOrange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule()) }; if showName { Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1) } }.help("\(tone.name)\nSource: \(defaultSource)\nFile: \(tone.item.filename)").accessibilityLabel("\(tone.name), from \(defaultSource)")
     }
     private func tones(_ item: ImportedLiveset) -> [Tone] { item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { Tone(item: item, index: $0) } }
     private func resolved(_ collection: ToneCollection) -> [Tone] { collection.tones.compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } } }
@@ -275,7 +319,7 @@ struct LivesetLibraryView: View {
         let termMatches = term.isEmpty || ([tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue] + library.tags(for: tone.item, index: tone.index)).contains { $0.localizedCaseInsensitiveContains(term) }
         return sourceMatches && termMatches
     }
-    private func matchesTone(_ tone: Tone) -> Bool { matchesNonTagFilters(tone) && TagTaxonomy.matches(library.tags(for: tone.item, index: tone.index), selected: Array(tagFilters)) }
+    private func matchesTone(_ tone: Tone) -> Bool { matchesNonTagFilters(tone) && tagFilterMatches(tone) }
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
     private func refreshToneAudit() { toneAuditReport = ToneFileAudit.scan(livesets: library.livesets, failedImports: library.failedImports, bytesFor: { library.originalURL(for: $0).flatMap { try? Data(contentsOf: $0) } }, displayName: library.displayName(for:)) }
     private var keyRows: [Tone] { switch route { case .liveset(let id): return library.sortedLivesets().first(where: { $0.id == id }).map { tones($0) } ?? []; case .collection(let id): return library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []; case nil: return layout == .list ? shownCategories.flatMap { groupedTones[$0] ?? [] } : [] } }

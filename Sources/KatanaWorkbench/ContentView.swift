@@ -105,7 +105,14 @@ struct ContentView: View {
     private func sidebarHeading(_ title: String) -> some View { Text(title).font(.callout.weight(.semibold)).foregroundStyle(.secondary).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader) }
     private func sidebarLink(_ title: String, systemImage: String, tint: Color, tag: String) -> some View {
         let selected = selection == tag
-        return Button { selection = tag } label: { Label { Text(title).font(.body).foregroundStyle(selected ? Color.brandOrange : Color.primary) } icon: { Image(systemName: systemImage).foregroundStyle(tint) } }.buttonStyle(.plain).listRowBackground(selected ? Color.brandOrange.opacity(0.14) : Color.clear).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+        return Button { selection = tag } label: {
+            Label { Text(title).font(.body).foregroundStyle(selected ? Color.brandOrange : Color.primary) } icon: { Image(systemName: systemImage).foregroundStyle(tint) }
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading).contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
+        .listRowBackground(selected ? Color.brandOrange.opacity(0.14) : Color.clear)
+        .accessibilityLabel(title).accessibilityValue(selected ? "Selected" : "").accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func saveToSlot(_ item: ImportedLiveset, index: Int) { slotRequest = SlotSaveRequest(tone: ToneReference(livesetID: item.id, index: index)) }
     private func slotBlocks(_ reference: ToneReference) throws -> [KatanaBlock] {

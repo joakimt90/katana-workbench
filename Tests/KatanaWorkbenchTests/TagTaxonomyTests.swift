@@ -35,17 +35,21 @@ final class TagTaxonomyTests: XCTestCase {
         XCTAssertTrue(TagTaxonomy.matches(["Heavy"], selected: ["Distortion"]), "legacy Heavy should match Distortion")
     }
 
-    func testSuggestedTagsAreCappedAtMaxThree() {
+    func testSuggestedEffectsAreCappedAtTwo() {
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Heavy Bright Warm Clean Metal", category: .uncategorized), ["Distortion"])
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Doom Metal Riff", category: .clean), [])
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Warm Clean Pad", category: .reverb), ["Reverb"])
+        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Distortion Overdrive Fuzz", category: .uncategorized), ["Distortion", "Overdrive"])
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Plain Tone", category: .uncategorized), [])
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Synth Cloud", category: .synth), [])
         XCTAssertEqual(TagTaxonomy.canonicalizedTags(["Heavy", "Distortion", "Acoustic"]), ["Acoustic", "Distortion"])
+        XCTAssertEqual(TagTaxonomy.orderedEffects(["Reverb", " delay ", "Reverb"]), ["Reverb", "Delay"])
+        XCTAssertTrue(TagTaxonomy.primaryMatches(["Reverb", "Delay"], selected: ["Reverb"]))
+        XCTAssertFalse(TagTaxonomy.primaryMatches(["Delay", "Reverb"], selected: ["Reverb"]))
     }
 
     @MainActor
-    func testStoreRejectsFourthTagButAllowsSwapAndShrink() throws {
+    func testStoreKeepsOnePrimaryAndOneOptionalSecondary() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -56,17 +60,16 @@ final class TagTaxonomyTests: XCTestCase {
         let item = try XCTUnwrap(store.livesets.first)
         let ref = ToneReference(livesetID: item.id, index: 0)
 
-        XCTAssertTrue(store.setTags(["Doom", "Warm", "Lead"], for: ref))
-        XCTAssertFalse(store.setTags(["Doom", "Warm", "Lead", "Metal"], for: ref), "store must refuse to grow a tone to 4 tags")
-        XCTAssertEqual(store.tags(for: item, index: 0), ["Doom", "Lead", "Warm"])
-        XCTAssertTrue(store.setTags(["Doom", "Metal"], for: ref), "removing one allows adding another")
-        XCTAssertTrue(store.setTags(["Doom", "Metal", "Funk"], for: ref))
-        XCTAssertFalse(store.setTags(["Doom", "Metal", "Funk", "Jazz", "Rock"], for: ref))
-        XCTAssertEqual(store.tags(for: item, index: 0), ["Doom", "Funk", "Metal"])
+        XCTAssertTrue(store.setEffects(["Doom", "Warm"], for: ref))
+        XCTAssertFalse(store.setEffects(["Doom", "Warm", "Lead"], for: ref), "store must refuse a third new effect")
+        XCTAssertEqual(store.effects(for: item, index: 0), ["Doom", "Warm"])
+        XCTAssertTrue(store.setEffects(["Doom", "Metal"], for: ref), "the secondary effect can be swapped")
+        XCTAssertTrue(store.setEffects(["Doom"], for: ref), "the secondary effect can be removed")
+        XCTAssertEqual(store.effects(for: item, index: 0), ["Doom"])
     }
 
     @MainActor
-    func testLegacyToneWithMoreThanThreeTagsKeepsWorking() throws {
+    func testLegacyToneWithMoreThanTwoEffectsKeepsWorking() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -77,7 +80,7 @@ final class TagTaxonomyTests: XCTestCase {
         let item = try XCTUnwrap(store.livesets.first)
         let ref = ToneReference(livesetID: item.id, index: 0)
 
-        // Simulate legacy data saved before the max-3 rule: 4 tags in library.json.
+        // Simulate legacy data saved before the ranked two-effect rule: 4 tags in library.json.
         let indexURL = folder.appendingPathComponent("library").appendingPathComponent("library.json")
         var index = try JSONDecoder().decode(LibraryIndex.self, from: Data(contentsOf: indexURL))
         index.toneTags[item.toneID(at: 0)] = ["Metal", "Doom", "Warm", "Ambient"]
@@ -85,9 +88,9 @@ final class TagTaxonomyTests: XCTestCase {
 
         let reopened = LibraryStore(folder: folder.appendingPathComponent("library"))
         let restored = try XCTUnwrap(reopened.livesets.first)
-        XCTAssertEqual(reopened.tags(for: restored, index: 0).count, 4, "legacy >3 tags must not be truncated on load")
-        XCTAssertTrue(reopened.setTags(["Metal", "Doom", "Warm", "Ambient"], for: ref), "saving the same >3 set unchanged is allowed")
-        XCTAssertFalse(reopened.setTags(["Metal", "Doom", "Warm", "Ambient", "Funk"], for: ref), ">3 sets can never grow")
+        XCTAssertEqual(reopened.tags(for: restored, index: 0).count, 4, "legacy >2 effects must not be truncated on load")
+        XCTAssertTrue(reopened.setTags(["Metal", "Doom", "Warm", "Ambient"], for: ref), "saving the same legacy set unchanged is allowed")
+        XCTAssertFalse(reopened.setTags(["Metal", "Doom", "Warm", "Ambient", "Funk"], for: ref), "legacy sets can never grow")
         XCTAssertTrue(reopened.setTags(["Metal", "Doom"], for: ref), "shrinking below the cap is allowed")
     }
 }

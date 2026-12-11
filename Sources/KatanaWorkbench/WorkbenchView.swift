@@ -11,15 +11,17 @@ struct WorkbenchView: View {
     @State private var searchText = ""
     @State private var selected: ToneReference?
     @State private var editedName = ""
-    @State private var editedTags: [String] = []
+    @State private var editedEffects: [String] = []
     @State private var suggested: [String] = []
-    @State private var newTagText = ""
     @State private var note = ""
     @State private var passedChecks: Set<String> = []
+    @State private var effectSlot: EffectSlot = .primary
+    @State private var saveNotice: String?
     @State private var hasLoadedEditing = false
     @State private var isEditingName = false
-    @State private var showingCustomTag = false
     @FocusState private var nameFocused: Bool
+    @FocusState private var noteFocused: Bool
+    private enum EffectSlot: String, CaseIterable { case primary = "Primary"; case secondary = "Secondary" }
     private var workbenchOrder: [ToneReference] {
         library.sortedLivesets().flatMap { item in item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { ToneReference(livesetID: item.id, index: $0) } }
     }
@@ -42,11 +44,12 @@ struct WorkbenchView: View {
     private func loadEditing(for ref: ToneReference) {
         guard let item = library.source(for: ref) else { return }
         editedName = library.toneDisplayName(for: item, index: ref.index)
-        let stored = library.tags(for: item, index: ref.index)
+        let stored = library.effects(for: item, index: ref.index)
         suggested = library.suggestedTags(for: item, index: ref.index)
-        // No saved tags yet → pre-select suggestions (max 3). Saved tags always win and are never truncated.
-        editedTags = stored.isEmpty ? Array(suggested.prefix(TagTaxonomy.maxTagsPerTone)) : stored
-        newTagText = ""; showingCustomTag = false; isEditingName = false
+        // No saved effects yet → pre-select ranked suggestions. Saved effects win.
+        editedEffects = stored.isEmpty ? Array(suggested.prefix(TagTaxonomy.maxEffectsPerTone)) : stored
+        effectSlot = editedEffects.isEmpty ? .primary : .secondary
+        isEditingName = false
         if let rec = library.workbenchRecord(for: ref) { note = rec.note; passedChecks = Set(rec.passedChecks) } else { note = ""; passedChecks = [] }
     }
     private func saveCurrent(status: WorkbenchRecord.Status) {
@@ -54,10 +57,16 @@ struct WorkbenchView: View {
         let oldIndexInQueue = queue.firstIndex(of: ref) ?? 0
         let finalName = editedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.toneNames[ref.index] : editedName.trimmingCharacters(in: .whitespacesAndNewlines)
         let nameOK = library.setToneName(finalName, for: ref)
-        let tagsOK = library.setTags(editedTags, for: ref)
-        let record = WorkbenchRecord(status: status, updatedAt: Date(), note: note.trimmingCharacters(in: .whitespacesAndNewlines), passedChecks: Array(passedChecks).sorted(), nameAtVerification: finalName, tagsAtVerification: editedTags)
+        if status == .needsWork && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            saveNotice = "Add a short note before marking Needs work."
+            noteFocused = true
+            return
+        }
+        let effectsOK = library.setEffects(editedEffects, for: ref)
+        let record = WorkbenchRecord(status: status, updatedAt: Date(), note: note.trimmingCharacters(in: .whitespacesAndNewlines), passedChecks: Array(passedChecks).sorted(), nameAtVerification: finalName, tagsAtVerification: editedEffects)
         let recordOK = library.setWorkbenchRecord(record, for: ref)
-        guard nameOK && tagsOK && recordOK else { return }
+        guard nameOK && effectsOK && recordOK else { return }
+        saveNotice = status == .verified ? "Verified and saved — moving to the next tone." : status == .needsWork ? "Needs work saved." : "Skipped and saved."
         let nextQueue = queue
         if nextQueue.isEmpty { selected = nil }
         else if let savedIndex = nextQueue.firstIndex(of: ref) {
@@ -93,6 +102,7 @@ struct WorkbenchView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Workbench").font(.largeTitle.bold())
             Text("Load → Listen → Confirm. Keep each tone’s name and effects honest.").font(.callout).foregroundStyle(.secondary)
+            if let saveNotice { Label(saveNotice, systemImage: saveNotice.hasPrefix("Add") ? "exclamationmark.circle" : "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(saveNotice.hasPrefix("Add") ? Color.orange : Color.green) }
         }
     }
     private var progress: some View {
@@ -130,12 +140,16 @@ struct WorkbenchView: View {
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
     }
     private func contextRow(ref: ToneReference, item: ImportedLiveset) -> some View {
-        HStack(spacing: 8) {
-            statusBadge(for: ref)
-            Text("Liveset: \(library.displayName(for: item)) · Tone \(ref.index + 1) of \(item.toneNames.count) · #\( (currentOverallIndex ?? 0) + 1) of \(allTones.count) · File: \(item.filename)").font(.caption).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
-            Spacer()
-            Button("Clear verification") { _ = library.clearWorkbenchRecord(for: ref); loadEditing(for: ref) }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout).lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            Button("Open liveset →") { goToLiveset(item.id) }.buttonStyle(.plain).foregroundStyle(Color.brandOrange).font(.callout).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                statusBadge(for: ref)
+                Text("Tone \(ref.index + 1) of \(item.toneNames.count) · #\((currentOverallIndex ?? 0) + 1) of \(allTones.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear verification") { _ = library.clearWorkbenchRecord(for: ref); loadEditing(for: ref) }.buttonStyle(.plain).foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: true, vertical: false)
+                Button("Open liveset →") { goToLiveset(item.id) }.buttonStyle(.plain).foregroundStyle(Color.brandOrange).font(.caption).fixedSize(horizontal: true, vertical: false)
+            }
+            Text("Liveset: \(library.displayName(for: item))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text("File: \(item.filename)").font(.caption2).foregroundStyle(.tertiary).lineLimit(1).help(item.filename)
         }
     }
     private func heroRow(ref: ToneReference, item: ImportedLiveset) -> some View {
@@ -161,77 +175,89 @@ struct WorkbenchView: View {
     }
     private func loadRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { loadTone(item, ref.index) } label: { HStack { Image(systemName: "speaker.wave.2.fill"); Text(connection.canLoad ? "LOAD THIS TONE ON AMP" : "CONNECT AMP TO LOAD") }.font(.title3.weight(.bold)).frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle()) }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.6).disabled(!connection.canLoad)
+            if connection.canLoad {
+                Button { loadTone(item, ref.index) } label: { Label("Load this tone on amp", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderedProminent).tint(Color.brandOrange).controlSize(.regular).help("Load this tone on the connected amp")
+            } else {
+                HStack(spacing: 8) { Image(systemName: "cable.connector.slash").foregroundStyle(.secondary); Text("Connect amp to load this tone").font(.callout.weight(.semibold)); Spacer(); Text("You can still edit the name and effects.").font(.caption).foregroundStyle(.secondary) }
+                    .padding(.horizontal, 12).frame(minHeight: 40).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            }
             if let now = connection.currentName {
                 Text(now == library.toneDisplayName(for: item, index: ref.index) ? "Now playing this tone ✓ — play it, then Confirm." : "Now playing: \(now)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
             } else { Text("Amp not connected — you can still fix name + tags, then Load later.").font(.callout).foregroundStyle(.secondary) }
         }
     }
-    private var atMaxTags: Bool { editedTags.count >= TagTaxonomy.maxTagsPerTone }
-    private func toggleTag(_ t: String) {
-        if let idx = editedTags.firstIndex(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) { editedTags.remove(at: idx) }
-        else if !atMaxTags { editedTags.append(t) }
+    private func assignEffect(_ effect: String) {
+        let canonical = TagTaxonomy.canonicalName(for: effect)
+        switch effectSlot {
+        case .primary:
+            if editedEffects.first?.caseInsensitiveCompare(canonical) == .orderedSame { editedEffects.removeFirst() }
+            else { editedEffects = [canonical] + editedEffects.filter { $0.caseInsensitiveCompare(canonical) != .orderedSame }.prefix(1) }
+        case .secondary:
+            if editedEffects.dropFirst().first?.caseInsensitiveCompare(canonical) == .orderedSame { if editedEffects.count > 1 { editedEffects.removeLast() } }
+            else if editedEffects.first?.caseInsensitiveCompare(canonical) != .orderedSame {
+                if editedEffects.isEmpty { editedEffects = [canonical] } else { editedEffects = [editedEffects[0], canonical] }
+            }
+        }
     }
     private func effectTagButton(_ tag: ToneTag) -> some View {
         let t = tag.rawValue
-        let isOn = editedTags.contains(t)
-        let isSuggested = !isOn && suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
-        let disabled = !isOn && atMaxTags
-        return Button { toggleTag(t) } label: {
-            VStack(spacing: 1) {
-                HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.callout.weight(.bold)) }; Text(t) }
-                    .font(.callout.weight(isOn ? .bold : .regular))
-                if isSuggested { Text("Suggested").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandOrange) }
+        let primary = editedEffects.first?.caseInsensitiveCompare(t) == .orderedSame
+        let secondary = editedEffects.dropFirst().first?.caseInsensitiveCompare(t) == .orderedSame
+        let isSuggested = suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
+        return Button { assignEffect(t) } label: {
+            HStack(spacing: 4) {
+                if primary { Text("P").font(.caption2.weight(.bold)) }
+                if secondary { Text("S").font(.caption2.weight(.bold)) }
+                Text(t).lineLimit(1)
+                if isSuggested && !primary && !secondary { Image(systemName: "sparkles").font(.caption2) }
             }
-            .frame(minWidth: 104, maxWidth: 140, minHeight: 30)
-            .padding(.horizontal, 6)
-            .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
-                    .opacity(isSuggested ? 1 : 0)
-            )
-            .foregroundStyle(isOn ? Color.white : Color.primary)
-            .opacity(disabled ? 0.45 : 1)
+            .font(.caption.weight(primary || secondary ? .semibold : .regular))
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(primary ? Color.brandOrange : secondary ? Color.brandOrange.opacity(0.24) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            .foregroundStyle(primary ? Color.white : Color.primary)
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isSuggested ? Color.brandOrange : Color.clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(disabled).accessibilityLabel("Tag \(t), \(isOn ? "selected" : isSuggested ? "suggested" : "not selected")")
+        }.buttonStyle(.plain).accessibilityLabel("\(t), \(primary ? "primary" : secondary ? "secondary" : isSuggested ? "suggested" : "not selected") effect")
+    }
+    private func effectSlotPill(_ slot: EffectSlot) -> some View {
+        let value = slot == .primary ? editedEffects.first : editedEffects.dropFirst().first
+        return Button { effectSlot = slot } label: {
+            HStack(spacing: 5) { Text("\(slot.rawValue):"); Text(value ?? "None").fontWeight(.semibold) }
+                .font(.caption).lineLimit(1).fixedSize().padding(.horizontal, 9).frame(minHeight: 30)
+                .background(effectSlot == slot ? Color.brandOrange.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
+                .foregroundStyle(effectSlot == slot ? Color.brandOrange : Color.primary).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(slot.rawValue) effect: \(value ?? "none")")
     }
     private var tagRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("EFFECTS — CHOOSE UP TO \(TagTaxonomy.maxTagsPerTone)").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if !editedTags.isEmpty { Button("Clear tags") { editedTags = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) } }
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(TagTaxonomy.effectRows.enumerated()), id: \.offset) { entry in
-                    HStack(spacing: 6) {
-                        ForEach(entry.element, id: \.self) { tag in effectTagButton(tag) }
-                        Spacer(minLength: 0)
-                    }
-                }
-            }
-            if atMaxTags { Text("Max \(TagTaxonomy.maxTagsPerTone) — remove one to add another.").font(.caption).foregroundStyle(Color.brandOrange) }
-            if !suggested.isEmpty && editedTags != Array(suggested.prefix(TagTaxonomy.maxTagsPerTone)) { Text("Suggested from name/category.").font(.caption).foregroundStyle(.secondary) }
-            HStack(spacing: 8) {
-                Text("Selected — Tags \(editedTags.count) / \(TagTaxonomy.maxTagsPerTone)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                if editedTags.isEmpty { Text("No tag yet — pick from above.").font(.callout).foregroundStyle(.secondary) }
-                ForEach(editedTags, id: \.self) { t in
-                    Button { toggleTag(t) } label: {
-                        HStack(spacing: 5) { Text(t); Image(systemName: "xmark").font(.caption2.weight(.bold)) }
-                            .font(.callout).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 10).frame(minHeight: 32)
-                            .background(Color.brandOrange.opacity(0.16), in: Capsule())
-                            .foregroundStyle(Color.brandOrange)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Remove tag \(t)")
-                }
+            HStack {
+                Text("EFFECTS — PRIMARY + OPTIONAL SECONDARY").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
-                Button { showingCustomTag.toggle() } label: { Text(showingCustomTag ? "× Close" : "+ Custom").font(.callout.weight(.semibold)).padding(.horizontal, 10).frame(minHeight: 32).background(Color.primary.opacity(0.08), in: Capsule()).foregroundStyle(.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
+                Text("\(editedEffects.count) / \(TagTaxonomy.maxEffectsPerTone)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if !editedEffects.isEmpty { Button("Clear") { editedEffects = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) }
             }
-            if showingCustomTag {
-                HStack(spacing: 8) { TextField("Custom tag…", text: $newTagText).textFieldStyle(.roundedBorder).frame(width: 200).onSubmit { addTag() }; Button("Add tag") { addTag() }.buttonStyle(.bordered) }
+            HStack(spacing: 6) {
+                Text("Assign to").font(.caption).foregroundStyle(.secondary)
+                ForEach(EffectSlot.allCases, id: \.self) { slot in
+                    Button(slot.rawValue) { effectSlot = slot }.buttonStyle(.plain).font(.caption.weight(effectSlot == slot ? .semibold : .regular)).padding(.horizontal, 8).frame(minHeight: 28).background(effectSlot == slot ? Color.brandOrange.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(effectSlot == slot ? Color.brandOrange : Color.primary).accessibilityAddTraits(effectSlot == slot ? .isSelected : [])
+                }
+                Text("Choose an effect below, then assign the other slot if needed.").font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 6) {
+                ForEach(TagTaxonomy.allTags, id: \.self) { tag in effectTagButton(tag) }
+            }
+            if !suggested.isEmpty { Text("Suggested from the tone name or legacy category: \(suggested.joined(separator: ", ")).").font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 8) {
+                Text("Selected").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                effectSlotPill(.primary)
+                effectSlotPill(.secondary)
+                Spacer()
             }
         }
     }
     private var checksRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("QUICK CHECK — CLICK WHAT YOU DID (OPTIONAL)").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+            HStack { Text("QUICK CHECK — OPTIONAL").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); Text("\(passedChecks.count)/\(Self.checks.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8)], spacing: 8) {
                 ForEach(Self.checks, id: \.id) { check in
                     let isOn = passedChecks.contains(check.id)
@@ -243,15 +269,23 @@ struct WorkbenchView: View {
     }
     private func decideRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Note — e.g. Too boomy on bridge pickup, revisit with less bass", text: $note).textFieldStyle(.roundedBorder)
+            TextField("Note — e.g. Too boomy on bridge pickup, revisit with less bass", text: $note).textFieldStyle(.roundedBorder).focused($noteFocused).accessibilityLabel("Tone note")
             HStack(spacing: 10) {
-                Button("← Previous") { goPrevious() }.buttonStyle(.bordered).font(.callout.weight(.semibold)).frame(minHeight: 44).disabled(queue.firstIndex(of: ref) == 0)
-                Button("Skip for later") { saveCurrent(status: .skipped) }.buttonStyle(.bordered).font(.callout.weight(.semibold)).frame(minHeight: 44)
-                Button("Needs work") { saveCurrent(status: .needsWork) }.buttonStyle(.bordered).tint(.orange).font(.callout.weight(.semibold)).frame(minHeight: 44)
+                Button("← Previous") { goPrevious() }.buttonStyle(.bordered).font(.callout.weight(.semibold)).frame(minHeight: 40).disabled(queue.firstIndex(of: ref) == 0).keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Skip for later") { saveCurrent(status: .skipped) }.buttonStyle(.bordered).font(.callout.weight(.semibold)).frame(minHeight: 40).keyboardShortcut("k", modifiers: .command)
+                Button("Needs work") { saveCurrent(status: .needsWork) }.buttonStyle(.bordered).tint(.orange).font(.callout.weight(.semibold)).frame(minHeight: 40)
                 Spacer()
-                Text("Note saves only when you Confirm, Needs work, or Skip.").font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: 220, alignment: .trailing)
+                if hasUnsavedChanges { Label("Unsaved changes", systemImage: "pencil.circle").font(.caption.weight(.semibold)).foregroundStyle(Color.orange) } else { Text("Changes save when you Confirm, Needs work, or Skip.").font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: 220, alignment: .trailing) }
             }
         }
+    }
+    private var hasUnsavedChanges: Bool {
+        guard let ref = current, let item = library.source(for: ref) else { return false }
+        let storedRecord = library.workbenchRecord(for: ref)
+        return editedName.trimmingCharacters(in: .whitespacesAndNewlines) != library.toneDisplayName(for: item, index: ref.index)
+            || editedEffects != library.effects(for: item, index: ref.index)
+            || note.trimmingCharacters(in: .whitespacesAndNewlines) != (storedRecord?.note ?? "")
+            || passedChecks != Set(storedRecord?.passedChecks ?? [])
     }
     private func statusBadge(for ref: ToneReference) -> some View {
         let st = status(of: ref)
@@ -275,5 +309,4 @@ struct WorkbenchView: View {
         }.frame(width: 260, alignment: .topLeading)
     }
     private func statusDot(for ref: ToneReference) -> some View { let st = status(of: ref); let c: Color = { switch st { case .verified: return .green; case .needsWork: return .orange; case .skipped: return .gray; case nil: return .brandOrange } }(); return Circle().fill(c).frame(width: 7, height: 7) }
-    private func addTag() { let t = newTagText.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !editedTags.contains(where: { $0.lowercased() == t.lowercased() }) else { newTagText = ""; return }; editedTags.append(t); newTagText = ""; showingCustomTag = false }
 }

@@ -270,11 +270,13 @@ final class LibraryStore: ObservableObject {
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, names: names, savedCollections: collections); displayNames = names; self.collections = collections; return true } catch { errorMessage = "Could not save library organization: \(error.localizedDescription)"; return false }
     }
     func category(for item: ImportedLiveset, index: Int) -> ToneCategory { toneCategories[item.toneID(at: index)] ?? ToneCategory.suggested(for: item, index: index) }
-    func tags(for item: ImportedLiveset, index: Int) -> [String] { TagTaxonomy.canonicalizedTags(toneTags[item.toneID(at: index)] ?? []) }
-    /// Suggestions for a tone: persisted suggestions if any, else derived from name/category. Capped at 3.
+    func tags(for item: ImportedLiveset, index: Int) -> [String] { TagTaxonomy.orderedEffects(toneTags[item.toneID(at: index)] ?? []) }
+    /// Ranked effects used by the Workbench. Legacy entries with more than two effects remain readable until edited.
+    func effects(for item: ImportedLiveset, index: Int) -> [String] { Array(tags(for: item, index: index).prefix(TagTaxonomy.maxEffectsPerTone)) }
+    /// Suggestions for a tone: persisted suggestions if any, else derived from name/category. Capped at two effects.
     func suggestedTags(for item: ImportedLiveset, index: Int) -> [String] {
         let id = item.toneID(at: index)
-        if let persisted = suggestedTags[id], !persisted.isEmpty { return Array(TagTaxonomy.canonicalizedTags(persisted).prefix(TagTaxonomy.maxTagsPerTone)) }
+        if let persisted = suggestedTags[id], !persisted.isEmpty { return Array(TagTaxonomy.orderedEffects(persisted).prefix(TagTaxonomy.maxEffectsPerTone)) }
         return TagTaxonomy.suggestedTags(name: toneDisplayName(for: item, index: index), category: category(for: item, index: index))
     }
     func hasExplicitCategory(for item: ImportedLiveset, index: Int) -> Bool { toneCategories[item.toneID(at: index)] != nil }
@@ -315,24 +317,27 @@ final class LibraryStore: ObservableObject {
         let category = suggestedCategories[id] ?? toneCategories[id]?.legacySuggestion ?? ToneCategory.suggested(for: item, index: reference.index)
         var categories = toneCategories; var tags = toneTags; categories[id] = category
         let legacyTag = toneCategories[id] == .metal ? ["Metal"] : toneCategories[id] == .ambient ? ["Ambient"] : []
-        tags[id] = Self.normalizedTags((tags[id] ?? []) + (suggestedTags[id] ?? legacyTag))
+        tags[id] = Array(Self.normalizedTags((tags[id] ?? []) + (suggestedTags[id] ?? legacyTag)).prefix(TagTaxonomy.maxEffectsPerTone))
         var categorySuggestions = suggestedCategories; var tagSuggestions = suggestedTags; categorySuggestions.removeValue(forKey: id); tagSuggestions.removeValue(forKey: id)
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, categories: categories, tags: tags, categorySuggestions: categorySuggestions, tagSuggestions: tagSuggestions); toneCategories = categories; toneTags = tags; suggestedCategories = categorySuggestions; suggestedTags = tagSuggestions; return true } catch { errorMessage = "Could not save tone classification: \(error.localizedDescription)"; return false }
     }
     @discardableResult
     func setTags(_ values: [String], for reference: ToneReference) -> Bool {
+        return setEffects(values, for: reference)
+    }
+    @discardableResult
+    func setEffects(_ values: [String], for reference: ToneReference) -> Bool {
         guard let item = source(for: reference) else { return false }
+        guard canWrite else { errorMessage = "The library could not be read. Effects were not saved."; return false }
         let id = item.toneID(at: reference.index)
-        let normalized = Self.normalizedTags(values)
-        // Max 3 per tone: block growth beyond the cap. A tone that already has more
-        // (legacy data) keeps saving unchanged or shrunk — never truncated on load.
-        let storedCount = toneTags[id]?.count ?? 0
-        if normalized.count > TagTaxonomy.maxTagsPerTone && normalized.count > storedCount {
-            errorMessage = "Max \(TagTaxonomy.maxTagsPerTone) tags per tone — remove one to add another."
+        let normalized = TagTaxonomy.orderedEffects(values)
+        let stored = TagTaxonomy.orderedEffects(toneTags[id] ?? [])
+        if normalized.count > TagTaxonomy.maxEffectsPerTone && normalized != stored {
+            errorMessage = "Choose one primary effect and one optional secondary effect."
             return false
         }
         var updated = toneTags; updated[id] = normalized
-        do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, tags: updated); toneTags = updated; return true } catch { errorMessage = "Could not save tone tags: \(error.localizedDescription)"; return false }
+        do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, tags: updated); toneTags = updated; return true } catch { errorMessage = "Could not save tone effects: \(error.localizedDescription)"; return false }
     }
     private static func normalizedTags(_ values: [String]) -> [String] {
         TagTaxonomy.canonicalizedTags(values)

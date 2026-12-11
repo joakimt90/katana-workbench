@@ -9,7 +9,7 @@ struct TagGroup: Identifiable, Equatable {
 }
 
 enum TagTaxonomy {
-    static let maxTagsPerTone = 3
+    static let maxEffectsPerTone = 2
 
     // The order follows a familiar signal chain: drive, space, modulation, then tone and pitch.
     // It is presentation structure, not another filter taxonomy.
@@ -29,6 +29,16 @@ enum TagTaxonomy {
     static let legacyAliases: [String: String] = ["Heavy": ToneTag.distortion.rawValue]
 
     static var allTags: [ToneTag] { groups.flatMap(\.tags) }
+
+    /// Canonicalizes effects while preserving their ranked order.
+    static func orderedEffects(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { value in
+            let effect = canonicalName(for: value)
+            guard !effect.isEmpty, seen.insert(effect.lowercased()).inserted else { return nil }
+            return effect
+        }
+    }
 
     static func canonicalName(for value: String) -> String {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -62,7 +72,14 @@ enum TagTaxonomy {
         }
     }
 
-    /// Suggested tags derived from the tone display name and its category. Capped at `maxTagsPerTone`.
+    static func primaryMatches(_ effects: [String], selected: [String]) -> Bool {
+        let selectedSet = Set(orderedEffects(selected).map { $0.lowercased() })
+        guard !selectedSet.isEmpty else { return true }
+        guard let primary = orderedEffects(effects).first else { return false }
+        return selectedSet.contains(primary.lowercased())
+    }
+
+    /// Suggested effects derived from the tone display name and its category. Capped at two ranked effects.
     static func suggestedTags(name: String, category: ToneCategory) -> [String] {
         var found: [ToneTag] = []
         let haystack = name.lowercased()
@@ -85,6 +102,6 @@ enum TagTaxonomy {
         case .uncategorized: nil
         }
         if let categoryTag, !found.contains(categoryTag) { found.append(categoryTag) }
-        return Array(found.prefix(maxTagsPerTone)).map { $0.rawValue }
+        return Array(found.prefix(maxEffectsPerTone)).map { $0.rawValue }
     }
 }
