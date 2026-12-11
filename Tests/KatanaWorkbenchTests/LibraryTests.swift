@@ -506,9 +506,9 @@ final class LibraryTests: XCTestCase {
     }
 
     func testReleaseTickerUsesSemanticVersion() {
-        XCTAssertEqual(Release.version, "1.4.2")
-        XCTAssertEqual(Release.ticker, "v1.4.2")
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.2")
+        XCTAssertEqual(Release.version, "1.4.3")
+        XCTAssertEqual(Release.ticker, "v1.4.3")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.3")
         XCTAssertNotNil(Release.version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")

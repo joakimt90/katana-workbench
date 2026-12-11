@@ -141,7 +141,7 @@ struct WorkbenchView: View {
             Group { checksRow }
             Group { decideRow(ref: ref, item: item) }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
     }
     private func contextRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -174,7 +174,7 @@ struct WorkbenchView: View {
                 else { Text("Click the name to rename. File keeps the original.").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button("Confirm & Next →") { saveCurrent(status: .verified) }.buttonStyle(.borderedProminent).tint(Color.brandOrange).font(.title3.weight(.bold)).lineLimit(1).fixedSize(horizontal: true, vertical: false).frame(minHeight: 56).padding(.horizontal, 6).keyboardShortcut(.return, modifiers: .command).help("Saves name + tags, marks verified, shows next tone (⌘⏎)")
+            Button("Confirm & Next →") { saveCurrent(status: .verified) }.buttonStyle(.borderedProminent).tint(Color.brandOrange).font(.callout.weight(.bold)).lineLimit(1).fixedSize(horizontal: true, vertical: false).frame(minHeight: 44).padding(.horizontal, 6).keyboardShortcut(.return, modifiers: .command).help("Saves name + tags, marks verified, shows next tone (⌘⏎)")
         }
     }
     private func loadRow(ref: ToneReference, item: ImportedLiveset) -> some View {
@@ -226,14 +226,14 @@ struct WorkbenchView: View {
     private func effectSlotPill(_ slot: EffectSlot) -> some View {
         let value = slot == .primary ? editedEffects.first : editedEffects.dropFirst().first
         return Button { effectSlot = slot } label: {
-            HStack(spacing: 5) { Text("\(slot.rawValue):"); Text(value ?? "None").fontWeight(.semibold) }
+            HStack(spacing: 5) { Text(slot == .primary ? "1" : "2").font(.caption2.weight(.bold)); Text("\(slot.rawValue):"); Text(value ?? "None").fontWeight(.semibold) }
                 .font(.caption).lineLimit(1).fixedSize().padding(.horizontal, 9).frame(minHeight: 30)
                 .background(effectSlot == slot ? Color.brandOrange.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
                 .foregroundStyle(effectSlot == slot ? Color.brandOrange : Color.primary).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(slot.rawValue) effect: \(value ?? "none")")
+        }.buttonStyle(.plain).accessibilityLabel("Slot \(slot == .primary ? "1" : "2"), \(slot.rawValue) effect: \(value ?? "none")")
     }
     private var tagRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("EFFECTS — PRIMARY + OPTIONAL SECONDARY").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
@@ -241,22 +241,15 @@ struct WorkbenchView: View {
                 if !editedEffects.isEmpty { Button("Clear") { editedEffects = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) }
             }
             HStack(spacing: 6) {
-                Text("Assign to").font(.caption).foregroundStyle(.secondary)
-                ForEach(EffectSlot.allCases, id: \.self) { slot in
-                    Button(slot.rawValue) { effectSlot = slot }.buttonStyle(.plain).font(.caption.weight(effectSlot == slot ? .semibold : .regular)).padding(.horizontal, 8).frame(minHeight: 28).background(effectSlot == slot ? Color.brandOrange.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(effectSlot == slot ? Color.brandOrange : Color.primary).accessibilityAddTraits(effectSlot == slot ? .isSelected : [])
-                }
-                Text("Choose an effect below, then assign the other slot if needed.").font(.caption).foregroundStyle(.secondary)
+                effectSlotPill(.primary)
+                effectSlotPill(.secondary)
+                Text("Select a slot, then choose an effect.").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 5) {
                 ForEach(TagTaxonomy.allTags, id: \.self) { tag in effectTagButton(tag) }
             }
             if !suggested.isEmpty { Text("Suggested from the tone name or legacy category: \(suggested.joined(separator: ", ")).").font(.caption).foregroundStyle(.secondary) }
-            HStack(spacing: 8) {
-                Text("Selected").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                effectSlotPill(.primary)
-                effectSlotPill(.secondary)
-                Spacer()
-            }
         }
     }
     private var checksRow: some View {

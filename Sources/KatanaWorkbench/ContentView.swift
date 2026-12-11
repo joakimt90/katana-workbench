@@ -63,9 +63,6 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    AppTitleLockup()
-                }
                 ToolbarItemGroup(placement: .confirmationAction) {
                     if connection.checking, let label = connection.operationLabel { ProgressView().controlSize(.small); Text(label).font(.caption).lineLimit(1) }
                     if connection.restoreURL != nil {
