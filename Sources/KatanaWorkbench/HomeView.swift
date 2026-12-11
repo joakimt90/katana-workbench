@@ -50,7 +50,7 @@ struct HomeView: View {
     private var ampStatusCard: some View {
         HStack(spacing: 12) {
             if connection.currentName == nil {
-                Image("DisconnectedHero").resizable().scaledToFit().frame(width: 72, height: 56).accessibilityHidden(true)
+                Image("DisconnectedHero").resizable().scaledToFit().frame(width: 150, height: 100).accessibilityHidden(true)
             }
             Image(systemName: connection.currentName == nil ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.title3).foregroundStyle(connection.currentName == nil ? Color.secondary : Color.brandOrange)
@@ -88,7 +88,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 if toneCount > 0 && workbenchVerified == toneCount {
-                    Image("WorkbenchDone").resizable().scaledToFit().frame(width: 64, height: 48).accessibilityHidden(true)
+                    Image("WorkbenchDone").resizable().scaledToFit().frame(width: 112, height: 75).accessibilityHidden(true)
                 }
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brandOrange).font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
@@ -133,7 +133,7 @@ struct HomeView: View {
             }
             if favoriteTones.isEmpty {
                 HStack(spacing: 12) {
-                    Image("EmptyState").resizable().scaledToFit().frame(width: 72, height: 56).accessibilityHidden(true)
+                    Image("EmptyState").resizable().scaledToFit().frame(width: 128, height: 85).accessibilityHidden(true)
                     Text("No favorite tones yet. Heart a tone in any liveset and it will show up here.").font(.callout).foregroundStyle(.secondary)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             } else {

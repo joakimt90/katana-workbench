@@ -127,7 +127,7 @@ struct WorkbenchView: View {
     }
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(verifiedCount == allTones.count && !allTones.isEmpty ? "WorkbenchDone" : "EmptyState").resizable().scaledToFit().frame(width: 120, height: 80).accessibilityHidden(true)
+            Image(verifiedCount == allTones.count && !allTones.isEmpty ? "WorkbenchDone" : "EmptyState").resizable().scaledToFit().frame(width: 210, height: 140).accessibilityHidden(true)
             Text(filter == .unverified ? "All caught up — every tone is verified, needs work, or skipped." : "Nothing in this filter.").font(.headline)
             if filter != .all { Button("Show all →") { filter = .all }.buttonStyle(.plain).foregroundStyle(Color.brandOrange) }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
