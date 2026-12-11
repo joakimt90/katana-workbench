@@ -185,34 +185,18 @@ enum ToneCategory: String, Codable, CaseIterable, Identifiable {
 }
 
 enum ToneTag: String, CaseIterable {
-    case metal = "Metal"
-    case ambient = "Ambient"
-    case doom = "Doom"
-    case shoegaze = "Shoegaze"
-    case ethereal = "Ethereal"
-    case octave = "Octave"
-    case cinematic = "Cinematic"
-    case vintage = "Vintage"
-    case experimental = "Experimental"
-    // Gain / role
-    case clean = "Clean"
-    case crunch = "Crunch"
-    case lead = "Lead"
-    case rhythm = "Rhythm"
-    // Effects
+    case distortion = "Distortion"
+    case overdrive = "Overdrive"
+    case fuzz = "Fuzz"
     case reverb = "Reverb"
     case delay = "Delay"
     case chorus = "Chorus"
+    case phaser = "Phaser"
+    case flanger = "Flanger"
     case tremolo = "Tremolo"
-    // Genre / feel
-    case blues = "Blues"
-    case rock = "Rock"
-    case jazz = "Jazz"
-    case funk = "Funk"
-    case acoustic = "Acoustic"
-    case bright = "Bright"
-    case warm = "Warm"
-    case heavy = "Heavy"
+    case wah = "Wah"
+    case compressor = "Compressor"
+    case octave = "Octave"
 }
 
 struct LibraryIndex: Codable {

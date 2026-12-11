@@ -119,8 +119,8 @@ struct LivesetLibraryView: View {
                         .foregroundStyle(tagFilters.isEmpty ? Color.primary : Color.brandOrange)
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).popover(isPresented: $showsTagPopover, arrowEdge: .bottom) { tagsPopover }
-                    .accessibilityLabel(tagFilters.isEmpty ? "Filter by tags" : "Filter by tags, \(tagFilters.count) active")
-                    .help("Filter tones by tags, grouped and searchable")
+                    .accessibilityLabel(tagFilters.isEmpty ? "Filter by effects" : "Filter by effects, \(tagFilters.count) active")
+                    .help("Filter tones by effects, searchable")
                 Menu { Button("All sources") { sourceFilter = nil }; if !sourceLivesets.isEmpty { Divider() }; ForEach(sourceLivesets) { item in Button(library.displayName(for: item)) { sourceFilter = item.id } } } label: { Label { Text(sourceFilter.flatMap { id in sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) } } ?? "All sources").lineLimit(1).truncationMode(.middle).frame(maxWidth: 135, alignment: .leading) } icon: { Image(systemName: "books.vertical") } }.controlSize(.small).frame(width: 190, alignment: .leading).help("Filter tones by source liveset")
                 Picker("Tone layout", selection: $layout) { Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list); Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid) }.pickerStyle(.segmented).labelsHidden().frame(width: 70)
             }
@@ -155,12 +155,9 @@ struct LivesetLibraryView: View {
     // MARK: - Tag filter popover (single taxonomy source: TagTaxonomy)
     private var contextTones: [Tone] { tonesInAllTones.filter(matchesNonTagFilters) }
     private func tagCount(for tagName: String) -> Int { contextTones.filter { tone in library.tags(for: tone.item, index: tone.index).contains { $0.caseInsensitiveCompare(tagName) == .orderedSame } }.count }
-    private var visibleTagGroups: [TagGroup] {
+    private var visibleTags: [ToneTag] {
         let q = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        return TagTaxonomy.groups.compactMap { group in
-            let kept = group.tags.map { $0.rawValue }.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
-            return kept.isEmpty ? nil : TagGroup(title: group.title, tags: group.tags.filter { kept.contains($0.rawValue) })
-        }
+        return TagTaxonomy.allTags.filter { q.isEmpty || $0.rawValue.localizedCaseInsensitiveContains(q) }
     }
     private var tagsPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -174,17 +171,12 @@ struct LivesetLibraryView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(visibleTagGroups) { group in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(group.title).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6)], spacing: 6) {
-                                ForEach(group.tags.map { $0.rawValue }, id: \.self) { tagName in
-                                    tagChip(tagName, count: tagCount(for: tagName))
-                                }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
+                        ForEach(visibleTags, id: \.self) { tag in
+                            tagChip(tag.rawValue, count: tagCount(for: tag.rawValue))
                             }
-                        }
                     }
-                    if visibleTagGroups.isEmpty { Text("No tags match “\(tagSearch)”.").font(.callout).foregroundStyle(.secondary) }
+                    if visibleTags.isEmpty { Text("No effects match “\(tagSearch)”.").font(.callout).foregroundStyle(.secondary) }
                 }
             }
             .frame(width: 430, height: 350)

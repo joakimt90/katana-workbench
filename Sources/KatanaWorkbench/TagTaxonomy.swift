@@ -12,21 +12,41 @@ enum TagTaxonomy {
     static let maxTagsPerTone = 3
 
     static let groups: [TagGroup] = [
-        TagGroup(title: "Sound", tags: [.clean, .crunch, .heavy, .bright, .warm, .acoustic]),
-        TagGroup(title: "Role", tags: [.lead, .rhythm]),
-        TagGroup(title: "Effect", tags: [.reverb, .delay, .chorus, .tremolo, .octave]),
-        TagGroup(title: "Genre", tags: [.metal, .doom, .blues, .rock, .jazz, .funk]),
-        TagGroup(title: "Mood", tags: [.shoegaze, .ambient, .ethereal, .cinematic, .vintage, .experimental]),
+        TagGroup(title: "Effects", tags: ToneTag.allCases),
     ]
+
+    /// Heavy was the old broad gain tag; it maps to the closest effect replacement.
+    /// Other old descriptive tags remain readable as unclassified legacy strings.
+    static let legacyAliases: [String: String] = ["Heavy": ToneTag.distortion.rawValue]
 
     static var allTags: [ToneTag] { groups.flatMap(\.tags) }
 
-    /// Faceted filter: a tone passes if, for every group with selected tags,
-    /// its tags intersect that group's selection (OR within group, AND across groups).
+    static func canonicalName(for value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        if let tag = allTags.first(where: { $0.rawValue.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return tag.rawValue
+        }
+        if let alias = legacyAliases.first(where: { $0.key.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return alias.value
+        }
+        return trimmed
+    }
+
+    static func canonicalizedTags(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { value in
+            let tag = canonicalName(for: value)
+            guard !tag.isEmpty, seen.insert(tag.lowercased()).inserted else { return nil }
+            return tag
+        }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// Flat effect filter: a tone passes when it has at least one selected effect.
     static func matches(_ toneTags: [String], selected: [String]) -> Bool {
-        let selectedSet = Set(selected.map { $0.lowercased() })
+        let selectedSet = Set(canonicalizedTags(selected).map { $0.lowercased() })
         guard !selectedSet.isEmpty else { return true }
-        let toneSet = Set(toneTags.map { $0.lowercased() })
+        let toneSet = Set(canonicalizedTags(toneTags).map { $0.lowercased() })
         return groups.allSatisfy { group in
             let groupSelection = group.tags.map { $0.rawValue.lowercased() }.filter { selectedSet.contains($0) }
             return groupSelection.isEmpty || !toneSet.isDisjoint(with: groupSelection)
@@ -40,16 +60,18 @@ enum TagTaxonomy {
         for tag in allTags where !found.contains(tag) {
             if haystack.contains(tag.rawValue.lowercased()) { found.append(tag) }
         }
+        if haystack.contains("heavy"), !found.contains(.distortion) { found.append(.distortion) }
+        if haystack.contains("drive"), !found.contains(.overdrive) { found.append(.overdrive) }
         let categoryTag: ToneTag? = switch category {
-        case .metal: .metal
-        case .distortion, .fuzz: .heavy
-        case .overdrive: .crunch
-        case .clean: .clean
-        case .ambient: .ambient
+        case .metal, .distortion: .distortion
+        case .fuzz: .fuzz
+        case .overdrive: .overdrive
+        case .clean: nil
+        case .ambient: .reverb
         case .delay: .delay
         case .reverb: .reverb
         case .modulation: .chorus
-        case .synth: .ethereal
+        case .synth: nil
         case .octave: .octave
         case .uncategorized: nil
         }

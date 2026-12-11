@@ -53,7 +53,7 @@ final class LibraryStore: ObservableObject {
                         guard let legacy = toneCategories[id], let fallback = legacy.legacySuggestion, suggestedCategories[id] == nil else { continue }
                         let fromPresetName = ToneCategory.suggested(for: item, index: index)
                         suggestedCategories[id] = fromPresetName == .uncategorized ? fallback : fromPresetName
-                        suggestedTags[id] = [legacy == .metal ? ToneTag.metal.rawValue : ToneTag.ambient.rawValue]
+                        suggestedTags[id] = [legacy == .metal ? "Metal" : "Ambient"]
                     }
                 }
                 hiddenLivesetIDs = index.hiddenLivesetIDs
@@ -270,11 +270,11 @@ final class LibraryStore: ObservableObject {
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, names: names, savedCollections: collections); displayNames = names; self.collections = collections; return true } catch { errorMessage = "Could not save library organization: \(error.localizedDescription)"; return false }
     }
     func category(for item: ImportedLiveset, index: Int) -> ToneCategory { toneCategories[item.toneID(at: index)] ?? ToneCategory.suggested(for: item, index: index) }
-    func tags(for item: ImportedLiveset, index: Int) -> [String] { toneTags[item.toneID(at: index)] ?? [] }
+    func tags(for item: ImportedLiveset, index: Int) -> [String] { TagTaxonomy.canonicalizedTags(toneTags[item.toneID(at: index)] ?? []) }
     /// Suggestions for a tone: persisted suggestions if any, else derived from name/category. Capped at 3.
     func suggestedTags(for item: ImportedLiveset, index: Int) -> [String] {
         let id = item.toneID(at: index)
-        if let persisted = suggestedTags[id], !persisted.isEmpty { return Array(persisted.prefix(TagTaxonomy.maxTagsPerTone)) }
+        if let persisted = suggestedTags[id], !persisted.isEmpty { return Array(TagTaxonomy.canonicalizedTags(persisted).prefix(TagTaxonomy.maxTagsPerTone)) }
         return TagTaxonomy.suggestedTags(name: toneDisplayName(for: item, index: index), category: category(for: item, index: index))
     }
     func hasExplicitCategory(for item: ImportedLiveset, index: Int) -> Bool { toneCategories[item.toneID(at: index)] != nil }
@@ -314,7 +314,7 @@ final class LibraryStore: ObservableObject {
         let id = item.toneID(at: reference.index)
         let category = suggestedCategories[id] ?? toneCategories[id]?.legacySuggestion ?? ToneCategory.suggested(for: item, index: reference.index)
         var categories = toneCategories; var tags = toneTags; categories[id] = category
-        let legacyTag = toneCategories[id] == .metal ? [ToneTag.metal.rawValue] : toneCategories[id] == .ambient ? [ToneTag.ambient.rawValue] : []
+        let legacyTag = toneCategories[id] == .metal ? ["Metal"] : toneCategories[id] == .ambient ? ["Ambient"] : []
         tags[id] = Self.normalizedTags((tags[id] ?? []) + (suggestedTags[id] ?? legacyTag))
         var categorySuggestions = suggestedCategories; var tagSuggestions = suggestedTags; categorySuggestions.removeValue(forKey: id); tagSuggestions.removeValue(forKey: id)
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, categories: categories, tags: tags, categorySuggestions: categorySuggestions, tagSuggestions: tagSuggestions); toneCategories = categories; toneTags = tags; suggestedCategories = categorySuggestions; suggestedTags = tagSuggestions; return true } catch { errorMessage = "Could not save tone classification: \(error.localizedDescription)"; return false }
@@ -335,8 +335,7 @@ final class LibraryStore: ObservableObject {
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, tags: updated); toneTags = updated; return true } catch { errorMessage = "Could not save tone tags: \(error.localizedDescription)"; return false }
     }
     private static func normalizedTags(_ values: [String]) -> [String] {
-        var seen = Set<String>()
-        return values.compactMap { value in let tag = value.trimmingCharacters(in: .whitespacesAndNewlines); guard !tag.isEmpty, seen.insert(tag.lowercased()).inserted else { return nil }; return tag }.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        TagTaxonomy.canonicalizedTags(values)
     }
     @discardableResult
     func setCategories(_ changes: [ToneReference: ToneCategory], onlyUnset: Bool = false) -> Bool {

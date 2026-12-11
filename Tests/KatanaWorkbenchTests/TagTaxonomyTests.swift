@@ -3,39 +3,35 @@ import XCTest
 
 final class TagTaxonomyTests: XCTestCase {
     func testTaxonomyHasExactGroupsAndTags() {
-        XCTAssertEqual(TagTaxonomy.groups.count, 5)
-        XCTAssertEqual(TagTaxonomy.groups.map(\.title), ["Sound", "Role", "Effect", "Genre", "Mood"])
+        XCTAssertEqual(TagTaxonomy.groups.count, 1)
+        XCTAssertEqual(TagTaxonomy.groups.map(\.title), ["Effects"])
         XCTAssertEqual(TagTaxonomy.groups.map { $0.tags.map(\.rawValue) }, [
-            ["Clean", "Crunch", "Heavy", "Bright", "Warm", "Acoustic"],
-            ["Lead", "Rhythm"],
-            ["Reverb", "Delay", "Chorus", "Tremolo", "Octave"],
-            ["Metal", "Doom", "Blues", "Rock", "Jazz", "Funk"],
-            ["Shoegaze", "Ambient", "Ethereal", "Cinematic", "Vintage", "Experimental"],
+            ["Distortion", "Overdrive", "Fuzz", "Reverb", "Delay", "Chorus", "Phaser", "Flanger", "Tremolo", "Wah", "Compressor", "Octave"],
         ])
         let all = TagTaxonomy.allTags
-        XCTAssertEqual(all.count, 25)
-        XCTAssertEqual(Set(all).count, 25, "duplicate tags in taxonomy")
+        XCTAssertEqual(all.count, 12)
+        XCTAssertEqual(Set(all).count, 12, "duplicate tags in taxonomy")
         XCTAssertEqual(Set(all), Set(ToneTag.allCases), "taxonomy must cover every ToneTag case with no extras")
     }
 
     func testFacetFilterOrWithinGroupAndAcrossGroups() {
-        // (Metal OR Rock) AND Warm
-        XCTAssertTrue(TagTaxonomy.matches(["Metal", "Warm"], selected: ["Metal", "Rock", "Warm"]))
-        XCTAssertTrue(TagTaxonomy.matches(["Rock", "Warm"], selected: ["Metal", "Rock", "Warm"]))
-        XCTAssertFalse(TagTaxonomy.matches(["Rock"], selected: ["Metal", "Rock", "Warm"]), "Genre hits but missing the Warm AND leg")
-        XCTAssertFalse(TagTaxonomy.matches(["Warm", "Clean"], selected: ["Metal", "Rock", "Warm"]), "Warm hits but missing the Genre AND leg")
+        XCTAssertTrue(TagTaxonomy.matches(["Distortion"], selected: ["Distortion", "Fuzz"]))
+        XCTAssertTrue(TagTaxonomy.matches(["Fuzz"], selected: ["Distortion", "Fuzz"]))
+        XCTAssertFalse(TagTaxonomy.matches(["Chorus"], selected: ["Distortion", "Fuzz"]))
         // Empty selection matches everything; case-insensitive.
         XCTAssertTrue(TagTaxonomy.matches([], selected: []))
-        XCTAssertTrue(TagTaxonomy.matches(["metal"], selected: ["METAL"]))
-        XCTAssertFalse(TagTaxonomy.matches(["Metal"], selected: ["Doom"]))
+        XCTAssertTrue(TagTaxonomy.matches(["delay"], selected: ["DELAY"]))
+        XCTAssertFalse(TagTaxonomy.matches(["Distortion"], selected: ["Fuzz"]))
+        XCTAssertTrue(TagTaxonomy.matches(["Heavy"], selected: ["Distortion"]), "legacy Heavy should match Distortion")
     }
 
     func testSuggestedTagsAreCappedAtMaxThree() {
-        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Heavy Bright Warm Clean Metal", category: .uncategorized).count, 3)
-        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Doom Metal Riff", category: .clean), ["Metal", "Doom", "Clean"])
-        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Warm Clean Pad", category: .reverb), ["Clean", "Warm", "Reverb"])
+        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Heavy Bright Warm Clean Metal", category: .uncategorized), ["Distortion"])
+        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Doom Metal Riff", category: .clean), [])
+        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Warm Clean Pad", category: .reverb), ["Reverb"])
         XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Plain Tone", category: .uncategorized), [])
-        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Synth Cloud", category: .synth), ["Ethereal"])
+        XCTAssertEqual(TagTaxonomy.suggestedTags(name: "Synth Cloud", category: .synth), [])
+        XCTAssertEqual(TagTaxonomy.canonicalizedTags(["Heavy", "Distortion", "Acoustic"]), ["Acoustic", "Distortion"])
     }
 
     @MainActor

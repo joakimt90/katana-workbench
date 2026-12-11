@@ -500,9 +500,9 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(item.toneNames.indices.map { ToneCategory.suggested(for: item, index: $0) }, [.distortion, .distortion, .distortion, .distortion])
     }
 
-    func testToneTagHas25ExpectedValues() {
-        XCTAssertEqual(ToneTag.allCases.count, 25)
-        XCTAssertEqual(ToneTag.allCases.map(\.rawValue), ["Metal", "Ambient", "Doom", "Shoegaze", "Ethereal", "Octave", "Cinematic", "Vintage", "Experimental", "Clean", "Crunch", "Lead", "Rhythm", "Reverb", "Delay", "Chorus", "Tremolo", "Blues", "Rock", "Jazz", "Funk", "Acoustic", "Bright", "Warm", "Heavy"])
+    func testToneTagHas12ExpectedEffects() {
+        XCTAssertEqual(ToneTag.allCases.count, 12)
+        XCTAssertEqual(ToneTag.allCases.map(\.rawValue), ["Distortion", "Overdrive", "Fuzz", "Reverb", "Delay", "Chorus", "Phaser", "Flanger", "Tremolo", "Wah", "Compressor", "Octave"])
     }
 
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
