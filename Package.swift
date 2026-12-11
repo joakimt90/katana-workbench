@@ -7,6 +7,6 @@ let package = Package(
     products: [.executable(name: "KatanaWorkbench", targets: ["KatanaWorkbench"])],
     targets: [
         .executableTarget(name: "KatanaWorkbench", resources: [.process("Resources")]),
-        .testTarget(name: "KatanaWorkbenchTests", dependencies: ["KatanaWorkbench"])
+        .testTarget(name: "KatanaWorkbenchTests", dependencies: ["KatanaWorkbench"], exclude: ["Fixtures/ScreenshotLibrary/library.json"])
     ]
 )

@@ -2,13 +2,9 @@ import SwiftUI
 import AppKit
 
 struct AboutView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
         VStack(spacing: 6) {
-            KatanaMark(size: 64, variant: .dark)
-            TitleImage(asset: colorScheme == .dark ? .cDark : .dWordmark)
-                .frame(width: 200)
+            AppTitleLockup(size: 42)
             Text(Release.ticker).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
             Text("Unofficial community tool · Not affiliated with BOSS / Roland")
                 .font(.caption)
@@ -20,7 +16,7 @@ struct AboutView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(28)
-        .frame(width: 320)
+        .frame(width: 360)
         .background(NotRestorable())
     }
 }

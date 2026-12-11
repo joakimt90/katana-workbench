@@ -3,6 +3,7 @@ import AppKit
 
 struct ContentView: View {
     @ObservedObject var library: LibraryStore
+    var screenshotDemo = false
     @State private var selection: String? = "shelf:livesets"
     @State private var searchText = ""
     // Observes theme changes so every Color.brandOrange usage re-renders when Settings changes it.
@@ -60,9 +61,11 @@ struct ContentView: View {
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
             }
-            .navigationTitle(Release.windowTitle)
             .navigationSplitViewColumnWidth(min: 235, ideal: 265)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    AppTitleLockup()
+                }
                 ToolbarItemGroup(placement: .confirmationAction) {
                     if connection.checking, let label = connection.operationLabel { ProgressView().controlSize(.small); Text(label).font(.caption).lineLimit(1) }
                     if connection.restoreURL != nil {
@@ -92,7 +95,7 @@ struct ContentView: View {
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .task { connection.startMonitoring(); library.autoImportProjectPresets() }
+        .task { if !screenshotDemo { connection.startMonitoring(); library.autoImportProjectPresets() } }
         .sheet(item: $handoff) { item in toneStudioHandoff(item) }
         .sheet(item: $slotRequest) { request in SlotSaveSheet(library: library, connection: connection, request: request, blocks: slotBlocks, save: { connection.saveToSlot($0, slot: $1) }) }
         .onChange(of: selection) { _, _ in searchText = "" }

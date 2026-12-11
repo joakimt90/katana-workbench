@@ -76,3 +76,23 @@ struct KatanaLogoLockup: View {
         }
     }
 }
+
+struct AppTitleLockup: View {
+    var size: CGFloat = 24
+
+    var body: some View {
+        HStack(spacing: 8) {
+            KatanaMark(size: size, variant: .brand)
+            Text("KatanaWorkbench")
+                .font(.system(size: size * 0.62, weight: .semibold))
+                .lineLimit(1)
+            Text(Release.ticker)
+                .font(.system(size: size * 0.42, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("KatanaWorkbench \(Release.ticker)")
+    }
+}
