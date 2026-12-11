@@ -15,7 +15,9 @@ struct LivesetLibraryView: View {
     @State private var mode: LibraryMode = .tones
     @State private var query = ""
     @State private var categoryFilter: ToneCategory?
-    @State private var tagFilter: String?
+    @State private var tagFilters: Set<String> = []
+    @State private var showsTagPopover = false
+    @State private var tagSearch = ""
     @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
     @State private var suggestionsBannerDismissed = false
@@ -94,7 +96,7 @@ struct LivesetLibraryView: View {
     }
     private var keyHint: some View { Text("↑↓ move · Return loads · Space favorites").font(.caption).foregroundStyle(.secondary) }
     private var libraryCount: some View {
-        Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " + (mode == .tones ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil) ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))" : toneCount(tonesInAllTones.count)) : toneCount(allTones.count))).foregroundStyle(.secondary).fixedSize()
+        Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " + (mode == .tones ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil || !tagFilters.isEmpty) ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))" : toneCount(tonesInAllTones.count)) : toneCount(allTones.count))).foregroundStyle(.secondary).fixedSize()
     }
     private var importMenu: some View { Menu("Import") { importMenuItems }.fixedSize().buttonStyle(.bordered).tint(.gray) }
     @ViewBuilder private var importMenuItems: some View { Button("Import from Tone_files") { library.importToneFolder() }; Button("Import downloads") { library.importDownloads() }; Button("Choose .tsl files…") { library.showImportPanel() } }
@@ -109,9 +111,35 @@ struct LivesetLibraryView: View {
             }
             HStack(spacing: 10) {
                 ScrollView(.horizontal) { HStack(spacing: 5) { categoryPill("All", category: nil); ForEach(ToneCategory.primaryCases) { category in categoryPill(category.title, category: category) } }.padding(2) }.scrollIndicators(.hidden).frame(maxWidth: .infinity, alignment: .leading)
-                Menu { Button("All tags") { tagFilter = nil }; Divider(); ForEach(ToneTag.allCases, id: \.self) { tag in Button(tag.rawValue) { tagFilter = tagFilter == tag.rawValue ? nil : tag.rawValue } } } label: { Image(systemName: tagFilter == nil ? "number" : "number.circle.fill") }.controlSize(.small).menuIndicator(.hidden).frame(width: 28).accessibilityLabel(tagFilter.map { "Tag filter: \($0)" } ?? "Filter by tags").help(tagFilter.map { "Filter by tag: \($0)" } ?? "Filter by optional tags")
+                Button { showsTagPopover.toggle() } label: {
+                    HStack(spacing: 4) { Text("Tags"); if !tagFilters.isEmpty { Text("\(tagFilters.count)").font(.caption2.weight(.bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Color.brandOrange, in: Capsule()).foregroundStyle(.white) } }
+                        .font(.caption.weight(tagFilters.isEmpty ? .medium : .semibold)).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(tagFilters.isEmpty ? Color.primary.opacity(0.06) : Color.brandOrange.opacity(0.16), in: Capsule())
+                        .foregroundStyle(tagFilters.isEmpty ? Color.primary : Color.brandOrange)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).popover(isPresented: $showsTagPopover, arrowEdge: .bottom) { tagsPopover }
+                    .accessibilityLabel(tagFilters.isEmpty ? "Filter by tags" : "Filter by tags, \(tagFilters.count) active")
+                    .help("Filter tones by tags, grouped and searchable")
                 Menu { Button("All sources") { sourceFilter = nil }; if !sourceLivesets.isEmpty { Divider() }; ForEach(sourceLivesets) { item in Button(library.displayName(for: item)) { sourceFilter = item.id } } } label: { Label { Text(sourceFilter.flatMap { id in sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) } } ?? "All sources").lineLimit(1).truncationMode(.middle).frame(maxWidth: 135, alignment: .leading) } icon: { Image(systemName: "books.vertical") } }.controlSize(.small).frame(width: 190, alignment: .leading).help("Filter tones by source liveset")
                 Picker("Tone layout", selection: $layout) { Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list); Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid) }.pickerStyle(.segmented).labelsHidden().frame(width: 70)
+            }
+            if !tagFilters.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(tagFilters.sorted(), id: \.self) { tagName in
+                        Button { tagFilters.remove(tagName) } label: {
+                            HStack(spacing: 4) { Text(tagName); Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                                .font(.caption).lineLimit(1).fixedSize()
+                                .padding(.horizontal, 9).frame(minHeight: 28)
+                                .background(Color.brandOrange.opacity(0.16), in: Capsule())
+                                .foregroundStyle(Color.brandOrange)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Remove tag filter \(tagName)")
+                    }
+                    Button("Clear all") { tagFilters = [] }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(count) \(count == 1 ? "tone" : "tones") match").font(.caption).foregroundStyle(.secondary)
+                }
             }
             if count == 0 { ContentUnavailableView("No matching tones", systemImage: "magnifyingglass", description: Text("Try a different category or search term.")) }
             else {
@@ -123,6 +151,55 @@ struct LivesetLibraryView: View {
         // Pills stay neutral. The category palette (pinned by CategoryPaletteTests) lives only in the small section-header bars, not as a rainbow across the filter row.
         let selected = categoryFilter == category
         return Button { categoryFilter = category; sourceFilter = nil } label: { Text(title).font(.caption.weight(selected ? .semibold : .medium)).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 5).background(selected ? Color.brandOrange : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(selected ? Color.white : Color.primary).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    // MARK: - Tag filter popover (single taxonomy source: TagTaxonomy)
+    private var contextTones: [Tone] { tonesInAllTones.filter(matchesNonTagFilters) }
+    private func tagCount(for tagName: String) -> Int { contextTones.filter { tone in library.tags(for: tone.item, index: tone.index).contains { $0.caseInsensitiveCompare(tagName) == .orderedSame } }.count }
+    private var visibleTagGroups: [TagGroup] {
+        let q = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return TagTaxonomy.groups.compactMap { group in
+            let kept = group.tags.map { $0.rawValue }.filter { (q.isEmpty || $0.localizedCaseInsensitiveContains(q)) && (tagFilters.contains($0) || tagCount(for: $0) > 0) }
+            return kept.isEmpty ? nil : TagGroup(title: group.title, tags: group.tags.filter { kept.contains($0.rawValue) })
+        }
+    }
+    private var tagsPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search tags...", text: $tagSearch).textFieldStyle(.plain).accessibilityLabel("Search tags")
+                if !tagSearch.isEmpty { Button { tagSearch = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear tag search") }
+                Spacer()
+                if !tagFilters.isEmpty { Button("Clear all") { tagFilters = [] }.buttonStyle(.plain).foregroundStyle(Color.brandOrange) }
+                Button("Done") { showsTagPopover = false }.buttonStyle(.borderedProminent).tint(Color.brandOrange).controlSize(.small)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(visibleTagGroups) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.title).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6)], spacing: 6) {
+                                ForEach(group.tags.map { $0.rawValue }, id: \.self) { tagName in
+                                    tagChip(tagName, count: tagCount(for: tagName))
+                                }
+                            }
+                        }
+                    }
+                    if visibleTagGroups.isEmpty { Text("No tags match “\(tagSearch)”.").font(.callout).foregroundStyle(.secondary) }
+                }
+            }
+            .frame(width: 430, height: 350)
+        }.padding(14)
+    }
+    private func tagChip(_ name: String, count: Int) -> some View {
+        let isOn = tagFilters.contains(name)
+        return Button { if isOn { tagFilters.remove(name) } else { tagFilters.insert(name) } } label: {
+            HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.caption.weight(.bold)) }; Text(name); Text("(\(count))").foregroundStyle(isOn ? Color.white.opacity(0.8) : Color.secondary) }
+                .font(.caption).lineLimit(1).fixedSize()
+                .padding(.horizontal, 9).frame(minHeight: 32)
+                .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: Capsule())
+                .foregroundStyle(isOn ? Color.white : Color.primary)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(name), \(count) \(count == 1 ? "tone" : "tones"), \(isOn ? "selected" : "not selected")")
     }
     private var groupedLibrary: some View {
         let collections = library.collections.filter { collection in term.isEmpty || collection.name.localizedCaseInsensitiveContains(term) || resolved(collection).contains(where: matchesTone) }
@@ -200,7 +277,13 @@ struct LivesetLibraryView: View {
     }
     private func tones(_ item: ImportedLiveset) -> [Tone] { item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { Tone(item: item, index: $0) } }
     private func resolved(_ collection: ToneCollection) -> [Tone] { collection.tones.compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } } }
-    private func matchesTone(_ tone: Tone) -> Bool { let category = library.category(for: tone.item, index: tone.index); let sourceMatches = sourceFilter == nil || tone.item.id == sourceFilter; let tags = library.tags(for: tone.item, index: tone.index); let tagMatches = tagFilter == nil || tags.contains { $0.caseInsensitiveCompare(tagFilter!) == .orderedSame }; let termMatches = term.isEmpty || ([tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue] + tags).contains { $0.localizedCaseInsensitiveContains(term) }; return sourceMatches && tagMatches && termMatches }
+    private func matchesNonTagFilters(_ tone: Tone) -> Bool {
+        let category = library.category(for: tone.item, index: tone.index)
+        let sourceMatches = sourceFilter == nil || tone.item.id == sourceFilter
+        let termMatches = term.isEmpty || ([tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue] + library.tags(for: tone.item, index: tone.index)).contains { $0.localizedCaseInsensitiveContains(term) }
+        return sourceMatches && termMatches
+    }
+    private func matchesTone(_ tone: Tone) -> Bool { matchesNonTagFilters(tone) && TagTaxonomy.matches(library.tags(for: tone.item, index: tone.index), selected: Array(tagFilters)) }
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
     private func refreshToneAudit() { toneAuditReport = ToneFileAudit.scan(livesets: library.livesets, failedImports: library.failedImports, bytesFor: { library.originalURL(for: $0).flatMap { try? Data(contentsOf: $0) } }, displayName: library.displayName(for:)) }
     private var keyRows: [Tone] { switch route { case .liveset(let id): return library.sortedLivesets().first(where: { $0.id == id }).map { tones($0) } ?? []; case .collection(let id): return library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []; case nil: return layout == .list ? shownCategories.flatMap { groupedTones[$0] ?? [] } : [] } }

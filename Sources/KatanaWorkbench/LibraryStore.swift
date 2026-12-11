@@ -271,6 +271,12 @@ final class LibraryStore: ObservableObject {
     }
     func category(for item: ImportedLiveset, index: Int) -> ToneCategory { toneCategories[item.toneID(at: index)] ?? ToneCategory.suggested(for: item, index: index) }
     func tags(for item: ImportedLiveset, index: Int) -> [String] { toneTags[item.toneID(at: index)] ?? [] }
+    /// Suggestions for a tone: persisted suggestions if any, else derived from name/category. Capped at 3.
+    func suggestedTags(for item: ImportedLiveset, index: Int) -> [String] {
+        let id = item.toneID(at: index)
+        if let persisted = suggestedTags[id], !persisted.isEmpty { return Array(persisted.prefix(TagTaxonomy.maxTagsPerTone)) }
+        return TagTaxonomy.suggestedTags(name: toneDisplayName(for: item, index: index), category: category(for: item, index: index))
+    }
     func hasExplicitCategory(for item: ImportedLiveset, index: Int) -> Bool { toneCategories[item.toneID(at: index)] != nil }
     // MARK: - Workbench (Slice 2 persistence)
     func toneDisplayName(for item: ImportedLiveset, index: Int) -> String { toneNameOverrides[item.toneID(at: index)] ?? item.toneNames[index] }
@@ -316,7 +322,16 @@ final class LibraryStore: ObservableObject {
     @discardableResult
     func setTags(_ values: [String], for reference: ToneReference) -> Bool {
         guard let item = source(for: reference) else { return false }
-        var updated = toneTags; let id = item.toneID(at: reference.index); updated[id] = Self.normalizedTags(values)
+        let id = item.toneID(at: reference.index)
+        let normalized = Self.normalizedTags(values)
+        // Max 3 per tone: block growth beyond the cap. A tone that already has more
+        // (legacy data) keeps saving unchanged or shrunk — never truncated on load.
+        let storedCount = toneTags[id]?.count ?? 0
+        if normalized.count > TagTaxonomy.maxTagsPerTone && normalized.count > storedCount {
+            errorMessage = "Max \(TagTaxonomy.maxTagsPerTone) tags per tone — remove one to add another."
+            return false
+        }
+        var updated = toneTags; updated[id] = normalized
         do { try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles, tags: updated); toneTags = updated; return true } catch { errorMessage = "Could not save tone tags: \(error.localizedDescription)"; return false }
     }
     private static func normalizedTags(_ values: [String]) -> [String] {

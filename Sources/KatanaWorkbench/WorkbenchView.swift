@@ -12,6 +12,8 @@ struct WorkbenchView: View {
     @State private var selected: ToneReference?
     @State private var editedName = ""
     @State private var editedTags: [String] = []
+    @State private var suggested: [String] = []
+    @State private var selectedGroup = TagTaxonomy.groups[0].title
     @State private var newTagText = ""
     @State private var note = ""
     @State private var passedChecks: Set<String> = []
@@ -37,9 +39,18 @@ struct WorkbenchView: View {
     private var currentOverallIndex: Int? { guard let c = current else { return nil }; return allTones.firstIndex(of: c) }
     private var upNext: [ToneReference] { guard let cur = current, let idx = queue.firstIndex(of: cur) else { return Array(queue.prefix(4)) }; return Array(queue.dropFirst(idx + 1).prefix(4)) }
     private var justDone: [ToneReference] { allTones.filter { status(of: $0) == .verified }.sorted { (a, b) in (library.workbenchRecords[recordKey(for: a)]?.updatedAt ?? .distantPast) > (library.workbenchRecords[recordKey(for: b)]?.updatedAt ?? .distantPast) }.prefix(3).map { $0 } }
-    private var allUsedTags: [String] { var set = Set<String>(); for ref in allTones { if let item = library.source(for: ref) { for t in library.tags(for: item, index: ref.index) { set.insert(t) } } }; for t in ToneTag.allCases.map({ $0.rawValue }) { set.insert(t) }; return set.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } }
     private func recordKey(for ref: ToneReference) -> String { guard let item = library.source(for: ref) else { return "tone:\(ref.livesetID):\(ref.index)" }; return item.toneID(at: ref.index) }
-    private func loadEditing(for ref: ToneReference) { guard let item = library.source(for: ref) else { return }; editedName = library.toneDisplayName(for: item, index: ref.index); editedTags = library.tags(for: item, index: ref.index); newTagText = ""; showingCustomTag = false; isEditingName = false; if let rec = library.workbenchRecord(for: ref) { note = rec.note; passedChecks = Set(rec.passedChecks) } else { note = ""; passedChecks = [] } }
+    private func loadEditing(for ref: ToneReference) {
+        guard let item = library.source(for: ref) else { return }
+        editedName = library.toneDisplayName(for: item, index: ref.index)
+        let stored = library.tags(for: item, index: ref.index)
+        suggested = library.suggestedTags(for: item, index: ref.index)
+        // No saved tags yet → pre-select suggestions (max 3). Saved tags always win and are never truncated.
+        editedTags = stored.isEmpty ? Array(suggested.prefix(TagTaxonomy.maxTagsPerTone)) : stored
+        selectedGroup = TagTaxonomy.groups.first { group in suggested.contains { tagName in group.tags.contains { $0.rawValue.caseInsensitiveCompare(tagName) == .orderedSame } } }?.title ?? TagTaxonomy.groups[0].title
+        newTagText = ""; showingCustomTag = false; isEditingName = false
+        if let rec = library.workbenchRecord(for: ref) { note = rec.note; passedChecks = Set(rec.passedChecks) } else { note = ""; passedChecks = [] }
+    }
     private func saveCurrent(status: WorkbenchRecord.Status) {
         guard let ref = current, let item = library.source(for: ref) else { return }
         let oldIndexInQueue = queue.firstIndex(of: ref) ?? 0
@@ -158,34 +169,81 @@ struct WorkbenchView: View {
             } else { Text("Amp not connected — you can still fix name + tags, then Load later.").font(.callout).foregroundStyle(.secondary) }
         }
     }
+    private var currentGroup: TagGroup { TagTaxonomy.groups.first { $0.title == selectedGroup } ?? TagTaxonomy.groups[0] }
+    private var atMaxTags: Bool { editedTags.count >= TagTaxonomy.maxTagsPerTone }
+    private func toggleTag(_ t: String) {
+        if let idx = editedTags.firstIndex(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) { editedTags.remove(at: idx) }
+        else if !atMaxTags { editedTags.append(t) }
+    }
     private var tagRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("TAG — CLICK TO CHOOSE").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if allUsedTags.count > 5 { Text("Scroll → for more").font(.caption).foregroundStyle(.secondary) }; if !editedTags.isEmpty { Button("Clear tags") { editedTags = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) } }
-            ScrollView(.horizontal, showsIndicators: true) {
-                HStack(spacing: 8) {
-                    ForEach(allUsedTags, id: \.self) { t in
-                        let isOn = editedTags.contains(t)
-                        Button { if isOn { editedTags.removeAll { $0 == t } } else { editedTags.append(t) } } label: { HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.callout.weight(.bold)) }; Text(t) }.font(.callout.weight(isOn ? .bold : .regular)).padding(.horizontal, 14).padding(.vertical, 10).background(isOn ? Color.brandOrange : Color.primary.opacity(0.08), in: Capsule()).foregroundStyle(isOn ? Color.white : Color.primary).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Tag \(t), \(isOn ? "selected" : "not selected")")
-                    }
-                    Button { showingCustomTag.toggle() } label: { Text(showingCustomTag ? "× Close" : "+ Custom") .font(.callout.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 10).background(Color.primary.opacity(0.08), in: Capsule()).foregroundStyle(.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
+            HStack { Text("TAG — PICK A GROUP, THEN CHOOSE").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if !editedTags.isEmpty { Button("Clear tags") { editedTags = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) } }
+            HStack(spacing: 8) {
+                ForEach(TagTaxonomy.groups) { group in
+                    let isOn = group.title == selectedGroup
+                    Button { selectedGroup = group.title } label: {
+                        Text(group.title).font(.callout.weight(isOn ? .bold : .medium))
+                            .frame(maxWidth: .infinity).frame(minHeight: 44)
+                            .background(isOn ? Color.brandOrange.opacity(0.16) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOn ? Color.brandOrange : Color.primary.opacity(0.08), lineWidth: isOn ? 1.5 : 1))
+                            .foregroundStyle(isOn ? Color.brandOrange : Color.primary)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(isOn ? [.isButton, .isSelected] : [.isButton]).accessibilityLabel("Tag group \(group.title)")
                 }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                ForEach(currentGroup.tags.map { $0.rawValue }, id: \.self) { t in
+                    let isOn = editedTags.contains(t)
+                    let isSuggested = !isOn && suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
+                    let disabled = !isOn && atMaxTags
+                    Button { toggleTag(t) } label: {
+                        VStack(spacing: 1) {
+                            HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.callout.weight(.bold)) }; Text(t) }
+                                .font(.callout.weight(isOn ? .bold : .regular))
+                            if isSuggested { Text("Suggested").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandOrange) }
+                        }
+                        .frame(maxWidth: .infinity).frame(minHeight: 44)
+                        .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
+                                .opacity(isSuggested ? 1 : 0)
+                        )
+                        .foregroundStyle(isOn ? Color.white : Color.primary)
+                        .opacity(disabled ? 0.45 : 1)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(disabled).accessibilityLabel("Tag \(t), \(isOn ? "selected" : isSuggested ? "suggested" : "not selected")")
+                }
+            }
+            if atMaxTags { Text("Max \(TagTaxonomy.maxTagsPerTone) — remove one to add another.").font(.caption).foregroundStyle(Color.brandOrange) }
+            if !suggested.isEmpty && editedTags != Array(suggested.prefix(TagTaxonomy.maxTagsPerTone)) { Text("Suggested from name/category.").font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 8) {
+                Text("Selected — Tags \(editedTags.count) / \(TagTaxonomy.maxTagsPerTone)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if editedTags.isEmpty { Text("No tag yet — pick from above.").font(.callout).foregroundStyle(.secondary) }
+                ForEach(editedTags, id: \.self) { t in
+                    Button { toggleTag(t) } label: {
+                        HStack(spacing: 5) { Text(t); Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                            .font(.callout).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 10).frame(minHeight: 32)
+                            .background(Color.brandOrange.opacity(0.16), in: Capsule())
+                            .foregroundStyle(Color.brandOrange)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Remove tag \(t)")
+                }
+                Spacer()
+                Button { showingCustomTag.toggle() } label: { Text(showingCustomTag ? "× Close" : "+ Custom").font(.callout.weight(.semibold)).padding(.horizontal, 10).frame(minHeight: 32).background(Color.primary.opacity(0.08), in: Capsule()).foregroundStyle(.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
             if showingCustomTag {
                 HStack(spacing: 8) { TextField("Custom tag…", text: $newTagText).textFieldStyle(.roundedBorder).frame(width: 200).onSubmit { addTag() }; Button("Add tag") { addTag() }.buttonStyle(.bordered) }
             }
-            if editedTags.isEmpty { Text("No tag yet — click one above.").font(.callout).foregroundStyle(.secondary) }
-            else { Text("Selected: \(editedTags.joined(separator: ", "))").font(.callout).foregroundStyle(.secondary).lineLimit(1) }
         }
     }
     private var checksRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("QUICK CHECK — CLICK WHAT YOU DID (OPTIONAL)").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if Self.checks.count > 3 { Text("Scroll → for more").font(.caption).foregroundStyle(.secondary) } }
-            ScrollView(.horizontal, showsIndicators: true) {
-                HStack(spacing: 8) {
-                    ForEach(Self.checks, id: \.id) { check in
-                        let isOn = passedChecks.contains(check.id)
-                        Button { if isOn { passedChecks.remove(check.id) } else { passedChecks.insert(check.id) } } label: { HStack(spacing: 5) { Image(systemName: isOn ? "checkmark.square.fill" : "square").font(.callout); Text(check.label) }.font(.callout).padding(.horizontal, 12).padding(.vertical, 10).background(isOn ? Color.green.opacity(0.16) : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(isOn ? Color.primary : Color.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
-                    }
+            Text("QUICK CHECK — CLICK WHAT YOU DID (OPTIONAL)").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8)], spacing: 8) {
+                ForEach(Self.checks, id: \.id) { check in
+                    let isOn = passedChecks.contains(check.id)
+                    Button { if isOn { passedChecks.remove(check.id) } else { passedChecks.insert(check.id) } } label: { HStack(spacing: 5) { Image(systemName: isOn ? "checkmark.square.fill" : "square").font(.callout); Text(check.label).lineLimit(1) }.font(.callout).padding(.horizontal, 12).frame(minHeight: 44).background(isOn ? Color.green.opacity(0.16) : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(Color.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
             }
             Text("Checks are a reminder, not a gate. Confirm works even if you skip them.").font(.caption).foregroundStyle(.secondary)

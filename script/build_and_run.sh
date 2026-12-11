@@ -47,7 +47,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>KatanaWorkbench.icns</string>
 <key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
-<key>CFBundleVersion</key><string>41</string>
+<key>CFBundleVersion</key><string>42</string>
 <key>NSMicrophoneUsageDescription</key><string>Use the Katana USB guitar signal while the tuner is open.</string>
 <key>KatanaSourceRevision</key><string>$(git rev-parse HEAD)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
