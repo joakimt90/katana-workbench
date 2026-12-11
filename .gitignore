@@ -2,3 +2,8 @@
 dist/
 local-presets/
 .mimosa/
+.DS_Store
+**/.DS_Store
+.swiftpm/
+MEMORY.md
+*.backup

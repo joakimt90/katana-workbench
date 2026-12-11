@@ -65,6 +65,20 @@ struct ToneCollection: Codable, Identifiable, Equatable {
     let tones: [ToneReference]
 }
 
+struct WorkbenchRecord: Codable, Equatable {
+    enum Status: String, Codable {
+        case verified
+        case needsWork
+        case skipped
+    }
+    var status: Status
+    var updatedAt: Date
+    var note: String
+    var passedChecks: [String]
+    var nameAtVerification: String
+    var tagsAtVerification: [String]
+}
+
 struct FailedImport: Codable, Identifiable, Equatable {
     let id: String
     let filename: String
@@ -180,6 +194,25 @@ enum ToneTag: String, CaseIterable {
     case cinematic = "Cinematic"
     case vintage = "Vintage"
     case experimental = "Experimental"
+    // Gain / role
+    case clean = "Clean"
+    case crunch = "Crunch"
+    case lead = "Lead"
+    case rhythm = "Rhythm"
+    // Effects
+    case reverb = "Reverb"
+    case delay = "Delay"
+    case chorus = "Chorus"
+    case tremolo = "Tremolo"
+    // Genre / feel
+    case blues = "Blues"
+    case rock = "Rock"
+    case jazz = "Jazz"
+    case funk = "Funk"
+    case acoustic = "Acoustic"
+    case bright = "Bright"
+    case warm = "Warm"
+    case heavy = "Heavy"
 }
 
 struct LibraryIndex: Codable {
@@ -199,17 +232,21 @@ struct LibraryIndex: Codable {
     var failedImports: [FailedImport] = []
     var patch1AuditRecords: [String: Patch1AuditRecord] = [:]
     var fullToneAuditRecords: [String: FullToneAuditRecord] = [:]
+    var toneNameOverrides: [String: String] = [:]
+    var workbenchRecords: [String: WorkbenchRecord] = [:]
 
     enum CodingKeys: String, CodingKey {
         case livesets, favoriteIDs, sampleFiles, displayNames, collections, toneCategories, toneTags, suggestedCategories, suggestedTags
         case hiddenLivesetIDs, hiddenToneIDs, shownFailedToneIDs, failedImports, patch1AuditRecords, fullToneAuditRecords
+        case toneNameOverrides, workbenchRecords
     }
 
     init(livesets: [ImportedLiveset] = [], favoriteIDs: Set<String> = [], sampleFiles: [String: String] = [:],
          displayNames: [String: String] = [:], collections: [ToneCollection] = [], toneCategories: [String: ToneCategory] = [:],
          toneTags: [String: [String]] = [:], suggestedCategories: [String: ToneCategory] = [:], suggestedTags: [String: [String]] = [:],
          hiddenLivesetIDs: Set<String> = [], hiddenToneIDs: Set<String> = [], shownFailedToneIDs: Set<String> = [], failedImports: [FailedImport] = [],
-         patch1AuditRecords: [String: Patch1AuditRecord] = [:], fullToneAuditRecords: [String: FullToneAuditRecord] = [:]) {
+         patch1AuditRecords: [String: Patch1AuditRecord] = [:], fullToneAuditRecords: [String: FullToneAuditRecord] = [:],
+         toneNameOverrides: [String: String] = [:], workbenchRecords: [String: WorkbenchRecord] = [:]) {
         self.livesets = livesets
         self.favoriteIDs = favoriteIDs
         self.sampleFiles = sampleFiles
@@ -225,6 +262,8 @@ struct LibraryIndex: Codable {
         self.failedImports = failedImports
         self.patch1AuditRecords = patch1AuditRecords
         self.fullToneAuditRecords = fullToneAuditRecords
+        self.toneNameOverrides = toneNameOverrides
+        self.workbenchRecords = workbenchRecords
     }
 
     init(from decoder: Decoder) throws {
@@ -244,22 +283,7 @@ struct LibraryIndex: Codable {
         failedImports = try container.decodeIfPresent([FailedImport].self, forKey: .failedImports) ?? []
         patch1AuditRecords = try container.decodeIfPresent([String: Patch1AuditRecord].self, forKey: .patch1AuditRecords) ?? [:]
         fullToneAuditRecords = try container.decodeIfPresent([String: FullToneAuditRecord].self, forKey: .fullToneAuditRecords) ?? [:]
+        toneNameOverrides = try container.decodeIfPresent([String: String].self, forKey: .toneNameOverrides) ?? [:]
+        workbenchRecords = try container.decodeIfPresent([String: WorkbenchRecord].self, forKey: .workbenchRecords) ?? [:]
     }
-}
-
-struct CatalogSet: Identifiable {
-    let id: String
-    let title: String
-    let detail: String
-    let url: URL
-
-    static let official: [CatalogSet] = [
-        .init(id: "james-ryan", title: "James Ryan: Top Ten", detail: "Fuzz, blues, ambience, metal and lead", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/katana_mk2_top_ten_by_james_ryan/")!),
-        .init(id: "authentic", title: "Authentic Amp Tones", detail: "Amp-focused clean to lead", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/katana_mk2_authentic_amp_tones/")!),
-        .init(id: "creative", title: "Creative FX Tones", detail: "Unusual effects and textures", url: URL(string: "https://bosstonecentral.com/liveset/detail/katana_mk2_creative_fx_tones/")!),
-        .init(id: "thomas", title: "Thomas McRocklin Collection", detail: "Eight tones from clean to high gain", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/thomas_mcrocklin_collection_2/")!),
-        .init(id: "liquid", title: "Liquid Charlie", detail: "Hard rock, modulation and lead", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/liquid_tones_by_liquid_charlie/")!),
-        .init(id: "rafael", title: "Rafael Bittencourt: Songwriting", detail: "Acoustic, clean, riff and experimental", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/songwriting_collection_by_rafael_bittencourt/")!),
-        .init(id: "fernando", title: "Fernando Miyata: Plug and Play", detail: "Studio and live essentials", url: URL(string: "https://bosstonecentral.com/liveset/katana_mk2/plug-and-play_collection_by_fernando_miyata/")!)
-    ]
 }

@@ -32,7 +32,7 @@ struct WorkbenchView: View {
     private var queue: [ToneReference] {
         allTones.filter { ref in switch filter { case .all: return true; case .unverified: return status(of: ref) == nil; case .verified: return status(of: ref) == .verified; case .needsWork: return status(of: ref) == .needsWork; case .skipped: return status(of: ref) == .skipped } }.filter { ref in guard !searchText.isEmpty else { return true }; guard let item = library.source(for: ref) else { return false }; let q = searchText.lowercased(); return library.toneDisplayName(for: item, index: ref.index).lowercased().contains(q) || library.displayName(for: item).lowercased().contains(q) }
     }
-    private var current: ToneReference? { if let s = selected, queue.contains(s) { return s }; if let s = selected, library.source(for: s) != nil { return s }; return queue.first }
+    private var current: ToneReference? { if let s = selected, queue.contains(s) { return s }; return queue.first }
     private var currentItem: ImportedLiveset? { current.flatMap { library.source(for: $0) } }
     private var currentOverallIndex: Int? { guard let c = current else { return nil }; return allTones.firstIndex(of: c) }
     private var upNext: [ToneReference] { guard let cur = current, let idx = queue.firstIndex(of: cur) else { return Array(queue.prefix(4)) }; return Array(queue.dropFirst(idx + 1).prefix(4)) }
@@ -44,13 +44,23 @@ struct WorkbenchView: View {
         guard let ref = current, let item = library.source(for: ref) else { return }
         let oldIndexInQueue = queue.firstIndex(of: ref) ?? 0
         let finalName = editedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.toneNames[ref.index] : editedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = library.setToneName(finalName, for: ref); _ = library.setTags(editedTags, for: ref)
+        let nameOK = library.setToneName(finalName, for: ref)
+        let tagsOK = library.setTags(editedTags, for: ref)
         let record = WorkbenchRecord(status: status, updatedAt: Date(), note: note.trimmingCharacters(in: .whitespacesAndNewlines), passedChecks: Array(passedChecks).sorted(), nameAtVerification: finalName, tagsAtVerification: editedTags)
-        _ = library.setWorkbenchRecord(record, for: ref)
+        let recordOK = library.setWorkbenchRecord(record, for: ref)
+        guard nameOK && tagsOK && recordOK else { return }
         let nextQueue = queue
         if nextQueue.isEmpty { selected = nil }
+        else if let savedIndex = nextQueue.firstIndex(of: ref) {
+            let nextIndex = min(savedIndex + 1, nextQueue.count - 1)
+            selected = nextQueue[nextIndex]; loadEditing(for: nextQueue[nextIndex])
+        }
         else if oldIndexInQueue < nextQueue.count { selected = nextQueue[oldIndexInQueue]; loadEditing(for: nextQueue[oldIndexInQueue]) }
         else { selected = nextQueue.last; if let l = nextQueue.last { loadEditing(for: l) } }
+    }
+    private func selectTone(_ ref: ToneReference) {
+        if !queue.contains(ref) { filter = .all; searchText = "" }
+        selected = ref; loadEditing(for: ref)
     }
     private func goPrevious() { guard let cur = current, let idx = queue.firstIndex(of: cur), idx > 0 else { return }; let prev = queue[idx - 1]; selected = prev; loadEditing(for: prev) }
     var body: some View {
@@ -67,6 +77,8 @@ struct WorkbenchView: View {
         }
         .onAppear { if !hasLoadedEditing { hasLoadedEditing = true; let first = allTones.first { status(of: $0) == nil } ?? queue.first ?? allTones.first; selected = first; if let f = first { loadEditing(for: f) } } }
         .onChange(of: selected) { _, new in if let n = new { loadEditing(for: n) } }
+        .onChange(of: searchText) { _, _ in if let s = selected, !queue.contains(s) { selected = queue.first; if let f = queue.first { loadEditing(for: f) } } }
+        .onChange(of: filter) { _, _ in if let s = selected, !queue.contains(s) { selected = queue.first; if let f = queue.first { loadEditing(for: f) } } }
     }
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -140,7 +152,7 @@ struct WorkbenchView: View {
     }
     private func loadRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { loadTone(item, ref.index); passedChecks.insert("loads") } label: { HStack { Image(systemName: "speaker.wave.2.fill"); Text(connection.canLoad ? "LOAD THIS TONE ON AMP" : "CONNECT AMP TO LOAD") }.font(.title3.weight(.bold)).frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle()) }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.6).disabled(!connection.canLoad)
+            Button { loadTone(item, ref.index) } label: { HStack { Image(systemName: "speaker.wave.2.fill"); Text(connection.canLoad ? "LOAD THIS TONE ON AMP" : "CONNECT AMP TO LOAD") }.font(.title3.weight(.bold)).frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle()) }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.6).disabled(!connection.canLoad)
             if let now = connection.currentName {
                 Text(now == library.toneDisplayName(for: item, index: ref.index) ? "Now playing this tone ✓ — play it, then Confirm." : "Now playing: \(now)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
             } else { Text("Amp not connected — you can still fix name + tags, then Load later.").font(.callout).foregroundStyle(.secondary) }
@@ -202,12 +214,12 @@ struct WorkbenchView: View {
                 Text("Up next").font(.headline)
                 Text("Same order as the main list — liveset by liveset.").font(.caption).foregroundStyle(.secondary)
                 if upNext.isEmpty { Text("No more in this filter.").font(.callout).foregroundStyle(.secondary) }
-                ForEach(Array(upNext.enumerated()), id: \.offset) { i, ref in if let item = library.source(for: ref) { Button { selected = ref; loadEditing(for: ref) } label: { HStack(spacing: 6) { Text("\(i + 1).").font(.caption).foregroundStyle(.secondary); VStack(alignment: .leading, spacing: 1) { Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Text("\(library.displayName(for: item)) · Tone \(ref.index + 1) of \(item.toneNames.count)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); statusDot(for: ref) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
+                ForEach(Array(upNext.enumerated()), id: \.offset) { i, ref in if let item = library.source(for: ref) { Button { selectTone(ref) } label: { HStack(spacing: 6) { Text("\(i + 1).").font(.caption).foregroundStyle(.secondary); VStack(alignment: .leading, spacing: 1) { Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Text("\(library.displayName(for: item)) · Tone \(ref.index + 1) of \(item.toneNames.count)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); statusDot(for: ref) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Just verified").font(.headline)
                 if justDone.isEmpty { Text("Nothing verified yet.").font(.callout).foregroundStyle(.secondary) }
-                ForEach(justDone, id: \.self) { ref in if let item = library.source(for: ref) { Button { selected = ref; loadEditing(for: ref) } label: { HStack { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green); Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Spacer() }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
+                ForEach(justDone, id: \.self) { ref in if let item = library.source(for: ref) { Button { selectTone(ref) } label: { HStack { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green); Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Spacer() }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
             }
             Text("Tip: ⌘⏎ confirms. Click the tone name to rename.").font(.caption).foregroundStyle(.secondary)
         }.frame(width: 260, alignment: .topLeading)

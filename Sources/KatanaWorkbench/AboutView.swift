@@ -6,6 +6,7 @@ struct AboutView: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            KatanaMark(size: 64, variant: .dark)
             TitleImage(asset: colorScheme == .dark ? .cDark : .dWordmark)
                 .frame(width: 200)
             Text(Release.ticker).font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
