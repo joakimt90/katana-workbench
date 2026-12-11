@@ -39,7 +39,11 @@ struct HomeView: View {
     }
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            KatanaMark(size: 44, variant: .dark)
+            Image("AppIconMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("KatanaWorkbench logo")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Home").font(.largeTitle.bold())
                 Text("\(livesetCount) livesets · \(toneCount) tones · \(library.collections.count) collections").font(.callout).foregroundStyle(.secondary)
