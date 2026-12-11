@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum Release {
-    static let version = "1.29"
+    static let version = "1.35"
     static var ticker: String { "v" + version }
     static var windowTitle: String { "KatanaWorkbench " + ticker }
 }
@@ -11,7 +11,8 @@ enum Release {
 struct KatanaWorkbenchApp: App {
     @StateObject private var library = LibraryStore(originCatalog: LibraryStore.defaultOriginCatalog)
     @StateObject private var connection = AmpConnection()
-
+    // Observes theme so .tint updates when Settings changes it.
+    @AppStorage(AppThemeColor.defaultsKey) private var themeRaw: String = AppThemeColor.orange.rawValue
     var body: some Scene {
         WindowGroup(Release.windowTitle) {
             ContentView(library: library, connection: connection)
