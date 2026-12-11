@@ -32,6 +32,11 @@ struct AmpSlotsView: View {
                 }
                 Text("The Katana-50 MkII keeps four saved channels. “Load on amp” only uses temporary memory. Saving here overwrites a channel for good: every save asks first and keeps a backup of what was there.")
                     .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Image("SlotsDiagram").resizable().scaledToFit().frame(width: 144, height: 96).background(Color.white, in: RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
+                    Text("Channel diagram · use the slot cards below to read names and save tones.").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                     ForEach(AmpSlot.displayOrder) { slot in slotCard(slot) }
                 }

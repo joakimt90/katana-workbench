@@ -28,7 +28,7 @@ BUILD_ASSETS="$(swift build -c "$CONFIGURATION" --show-bin-path)/${APP_NAME}_${A
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 ICON_SET="$ROOT_DIR/.build/katana-app-icon.iconset"
 ICON_FILE="$APP_BUNDLE/Contents/Resources/KatanaWorkbench.icns"
-ICON_SOURCE="$ROOT_DIR/assets/branding/katanaworkbench_logo.png"
+ICON_SOURCE="$ROOT_DIR/assets/branding/production-kit/app-icon.png"
 if [[ ! -f "$ICON_FILE" || "$ROOT_DIR/script/generate_app_icon.swift" -nt "$ICON_FILE" || "$ICON_SOURCE" -nt "$ICON_FILE" ]]; then
     swift "$ROOT_DIR/script/generate_app_icon.swift" "$ICON_SET" "$ICON_SOURCE"
     /usr/bin/iconutil --convert icns "$ICON_SET" --output "$ICON_FILE"
@@ -47,7 +47,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>KatanaWorkbench.icns</string>
 <key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
-<key>CFBundleVersion</key><string>46</string>
+<key>CFBundleVersion</key><string>47</string>
 <key>NSMicrophoneUsageDescription</key><string>Use the Katana USB guitar signal while the tuner is open.</string>
 <key>KatanaSourceRevision</key><string>$(git rev-parse HEAD)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
