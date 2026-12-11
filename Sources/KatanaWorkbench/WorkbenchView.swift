@@ -160,7 +160,7 @@ struct WorkbenchView: View {
         }
     }
     private func loadRow(ref: ToneReference, item: ImportedLiveset) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Button { loadTone(item, ref.index) } label: { HStack { Image(systemName: "speaker.wave.2.fill"); Text(connection.canLoad ? "LOAD THIS TONE ON AMP" : "CONNECT AMP TO LOAD") }.font(.title3.weight(.bold)).frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle()) }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.6).disabled(!connection.canLoad)
             if let now = connection.currentName {
                 Text(now == library.toneDisplayName(for: item, index: ref.index) ? "Now playing this tone ✓ — play it, then Confirm." : "Now playing: \(now)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -176,9 +176,9 @@ struct WorkbenchView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { Text("TAGS — CHOOSE UP TO \(TagTaxonomy.maxTagsPerTone)").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if !editedTags.isEmpty { Button("Clear tags") { editedTags = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) } }
             ForEach(TagTaxonomy.groups) { group in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(group.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 140), spacing: 6)], spacing: 6) {
                         ForEach(group.tags.map { $0.rawValue }, id: \.self) { t in
                             let isOn = editedTags.contains(t)
                             let isSuggested = !isOn && suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
@@ -189,10 +189,11 @@ struct WorkbenchView: View {
                                         .font(.callout.weight(isOn ? .bold : .regular))
                                     if isSuggested { Text("Suggested").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandOrange) }
                                 }
-                                .frame(maxWidth: .infinity).frame(minHeight: 44)
-                                .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                .frame(maxWidth: .infinity).frame(minHeight: 32)
+                                .padding(.horizontal, 6)
+                                .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
+                                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
                                         .opacity(isSuggested ? 1 : 0)
                                 )
                                 .foregroundStyle(isOn ? Color.white : Color.primary)
