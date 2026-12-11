@@ -505,11 +505,11 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(ToneTag.allCases.map(\.rawValue), ["Distortion", "Overdrive", "Fuzz", "Reverb", "Delay", "Chorus", "Phaser", "Flanger", "Tremolo", "Wah", "Compressor", "Octave"])
     }
 
-    func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
-        XCTAssertEqual(Release.version, "1.40")
-        XCTAssertEqual(Release.ticker, "v1.40")
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.40")
-        XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
+    func testReleaseTickerUsesSemanticVersion() {
+        XCTAssertEqual(Release.version, "1.4.1")
+        XCTAssertEqual(Release.ticker, "v1.4.1")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.1")
+        XCTAssertNotNil(Release.version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
     }
