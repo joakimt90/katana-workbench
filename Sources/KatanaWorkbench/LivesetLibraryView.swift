@@ -158,7 +158,7 @@ struct LivesetLibraryView: View {
     private var visibleTagGroups: [TagGroup] {
         let q = tagSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         return TagTaxonomy.groups.compactMap { group in
-            let kept = group.tags.map { $0.rawValue }.filter { (q.isEmpty || $0.localizedCaseInsensitiveContains(q)) && (tagFilters.contains($0) || tagCount(for: $0) > 0) }
+            let kept = group.tags.map { $0.rawValue }.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
             return kept.isEmpty ? nil : TagGroup(title: group.title, tags: group.tags.filter { kept.contains($0.rawValue) })
         }
     }
