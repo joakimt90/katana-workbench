@@ -73,6 +73,40 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(restored, items)
     }
 
+    func testAutoImportProjectPresetsAddsOnceAndStaysQuietOnRepeat() async throws {
+        // autoImportProjectPresets(from:) is the testable entry point; the no-arg form used on
+        // launch reads from LibraryStore.projectPresetsFolder (the real project folder, which
+        // tests must never touch). The dedupe-by-sha logic it reuses is pinned by
+        // testFolderBatchValidatesAllTonesAndPreservesOriginals above.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let presets = folder.appendingPathComponent("mk2")
+        try FileManager.default.createDirectory(at: presets, withIntermediateDirectories: true)
+        var params: [String: [String]] = [:]
+        for (name, _, sizes) in KatanaProtocol.specifications {
+            params["UserPatch%" + name] = Array(repeating: "00", count: sizes.last!)
+        }
+        params["UserPatch%PatchName"] = Array("AUTO PRESET     ".utf8).map { String(format: "%02X", $0) }
+        let valid = try JSONSerialization.data(withJSONObject: ["device": "KATANA MkII", "data": [[["paramSet": params]]]])
+        try valid.write(to: presets.appendingPathComponent("auto.tsl"))
+        let store = await LibraryStore(folder: folder.appendingPathComponent("library"))
+        await store.autoImportProjectPresets(from: presets)
+        let items = await store.livesets
+        let report = await store.folderImportReport
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(report, "1 new tones from project presets · 0 already in library")
+        // Second launch: no new files → nothing added, and folderImportReport stays untouched.
+        await store.autoImportProjectPresets(from: presets)
+        let repeatCount = await store.livesets.count
+        let repeatReport = await store.folderImportReport
+        XCTAssertEqual(repeatCount, 1)
+        XCTAssertEqual(repeatReport, report)
+        // Missing presets folder must be silent, not an error.
+        await store.autoImportProjectPresets(from: folder.appendingPathComponent("absent"))
+        let silentError = await store.errorMessage
+        XCTAssertNil(silentError)
+    }
+
     func testCategorySuggestionsDoNotClassifyMixedLivesetsByFilename() {
         let mixed = ImportedLiveset(id: "mixed", filename: "Metal and Fuzz.tsl", device: "KATANA MkII",
                                     toneNames: ["CLEAN", "Oct Fuzz", "Mystery", "Shimmer Delay"], importedAt: Date())
@@ -466,9 +500,15 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(item.toneNames.indices.map { ToneCategory.suggested(for: item, index: $0) }, [.distortion, .distortion, .distortion, .distortion])
     }
 
+    func testToneTagHas25ExpectedValues() {
+        XCTAssertEqual(ToneTag.allCases.count, 25)
+        XCTAssertEqual(ToneTag.allCases.map(\.rawValue), ["Metal", "Ambient", "Doom", "Shoegaze", "Ethereal", "Octave", "Cinematic", "Vintage", "Experimental", "Clean", "Crunch", "Lead", "Rhythm", "Reverb", "Delay", "Chorus", "Tremolo", "Blues", "Rock", "Jazz", "Funk", "Acoustic", "Bright", "Warm", "Heavy"])
+    }
+
     func testReleaseTickerIsVersionWithTwoDigitWorkCounter() {
-        XCTAssertEqual(Release.ticker, "v" + Release.version)
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.29")
+        XCTAssertEqual(Release.version, "1.39")
+        XCTAssertEqual(Release.ticker, "v1.39")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.39")
         XCTAssertNotNil(Release.version.range(of: #"^\d\.\d{2}$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
