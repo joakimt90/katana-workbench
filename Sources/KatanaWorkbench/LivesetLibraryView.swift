@@ -77,6 +77,7 @@ struct LivesetLibraryView: View {
                     Menu("Library actions") { importMenuItems; Divider(); Button("New collection…") { editor = Editor() }.disabled(allTones.isEmpty); Button("Manage library…") { showsManager = true } }
                 }
             }
+            Text("Browse, organize, and prepare your Katana sounds.").font(.callout).foregroundStyle(.secondary)
             libraryCount
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { modePicker; searchField.frame(minWidth: 240); keyHint.fixedSize() }
@@ -98,7 +99,19 @@ struct LivesetLibraryView: View {
     }
     private var keyHint: some View { Text("↑↓ move · Return loads · Space favorites").font(.caption).foregroundStyle(.secondary) }
     private var libraryCount: some View {
-        Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets") · " + (mode == .tones ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil || !tagFilters.isEmpty) ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))" : toneCount(tonesInAllTones.count)) : toneCount(allTones.count))).foregroundStyle(.secondary).fixedSize()
+        HStack(spacing: 7) {
+            Image(systemName: "waveform").foregroundStyle(Color.brandOrange)
+            Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets")")
+            Text("·").foregroundStyle(.tertiary)
+            Text(mode == .tones ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil || !tagFilters.isEmpty) ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))" : toneCount(tonesInAllTones.count)) : toneCount(allTones.count))
+            if mode == .tones && tonesNeedingClassificationReview > 0 {
+                Text("·").foregroundStyle(.tertiary)
+                Label("\(tonesNeedingClassificationReview) to review", systemImage: "tag")
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize()
     }
     private var importMenu: some View { Menu("Import") { importMenuItems }.fixedSize().buttonStyle(.bordered).tint(.gray) }
     @ViewBuilder private var importMenuItems: some View { Button("Import from Tone_files") { library.importToneFolder() }; Button("Import downloads") { library.importDownloads() }; Button("Choose .tsl files…") { library.showImportPanel() } }
@@ -111,10 +124,10 @@ struct LivesetLibraryView: View {
             if mode == .tones && tonesNeedingClassificationReview > 0 && !suggestionsBannerDismissed {
                 HStack(spacing: 8) { Label("\(tonesNeedingClassificationReview) category suggestions to review · use each tone’s category menu to accept or change", systemImage: "tag").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading); Button { suggestionsBannerDismissed = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.borderless).help("Hide suggestions until the next launch") }.padding(.horizontal, 9).padding(.vertical, 6).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ScrollView(.horizontal) { HStack(spacing: 5) { categoryPill("All", category: nil); ForEach(ToneCategory.primaryCases) { category in categoryPill(category.title, category: category) } }.padding(2) }.scrollIndicators(.hidden).frame(maxWidth: .infinity, alignment: .leading)
                 Button { showsTagPopover.toggle() } label: {
-                    HStack(spacing: 4) { Text("Tags"); if !tagFilters.isEmpty { Text("\(tagFilters.count)").font(.caption2.weight(.bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Color.brandOrange, in: Capsule()).foregroundStyle(.white) } }
+                    HStack(spacing: 4) { Image(systemName: "bolt.horizontal"); Text("Effects"); if !tagFilters.isEmpty { Text("\(tagFilters.count)").font(.caption2.weight(.bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Color.brandOrange, in: Capsule()).foregroundStyle(.white) } }
                         .font(.caption.weight(tagFilters.isEmpty ? .medium : .semibold)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 9).padding(.vertical, 5)
                         .background(tagFilters.isEmpty ? Color.primary.opacity(0.06) : Color.brandOrange.opacity(0.16), in: Capsule())
@@ -123,7 +136,11 @@ struct LivesetLibraryView: View {
                 }.buttonStyle(.plain).popover(isPresented: $showsTagPopover, arrowEdge: .bottom) { tagsPopover }
                     .accessibilityLabel(tagFilters.isEmpty ? "Filter by effects" : "Filter by effects, \(tagFilters.count) active")
                     .help("Filter tones by effects, searchable")
-                Menu { Button("All sources") { sourceFilter = nil }; if !sourceLivesets.isEmpty { Divider() }; ForEach(sourceLivesets) { item in Button(library.displayName(for: item)) { sourceFilter = item.id } } } label: { Label { Text(sourceFilter.flatMap { id in sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) } } ?? "All sources").lineLimit(1).truncationMode(.middle).frame(maxWidth: 135, alignment: .leading) } icon: { Image(systemName: "books.vertical") } }.controlSize(.small).frame(width: 190, alignment: .leading).help("Filter tones by source liveset")
+            }
+            HStack(spacing: 8) {
+                Menu { Button("All sources") { sourceFilter = nil }; if !sourceLivesets.isEmpty { Divider() }; ForEach(sourceLivesets) { item in Button(library.displayName(for: item)) { sourceFilter = item.id } } } label: { Label { Text(sourceFilter.flatMap { id in sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) } } ?? "All sources").lineLimit(1).truncationMode(.middle).frame(maxWidth: 155, alignment: .leading) } icon: { Image(systemName: "books.vertical") } }.controlSize(.small).frame(width: 205, alignment: .leading).help("Filter tones by source liveset")
+                Spacer(minLength: 0)
+                Text("Layout").font(.caption).foregroundStyle(.secondary)
                 Picker("Tone layout", selection: $layout) { Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list); Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid) }.pickerStyle(.segmented).labelsHidden().frame(width: 70)
             }
             if !tagFilters.isEmpty {
@@ -241,7 +258,7 @@ struct LivesetLibraryView: View {
     private var unavailableDetail: some View { VStack(alignment: .leading) { backButton; Text("This library entry is unavailable.") } }
     private func toneRow(_ tone: Tone, showSource: Bool = false) -> some View {
         let active = !connection.checking && connection.loadedToneID == tone.id
-        return HStack(spacing: 8) { toneLabel(tone, showSource: showSource, inline: true); Spacer(); if active { Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.brandOrange) }; toneActions(tone); ToneFavoriteButton(library: library, item: tone.item, index: tone.index) }.padding(10).background(active ? Color.brandOrange.opacity(0.12) : cursor == tone.id ? Color.brandOrange.opacity(0.10) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)).overlay(alignment: .leading) { if cursor == tone.id { Capsule().fill(Color.brandOrange).frame(width: 3).padding(.vertical, 3) } }
+        return HStack(spacing: 8) { toneLabel(tone, showSource: showSource, inline: true); Spacer(); if active { Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.brandOrange) }; toneActions(tone); ToneFavoriteButton(library: library, item: tone.item, index: tone.index) }.padding(8).background(active ? Color.brandOrange.opacity(0.12) : cursor == tone.id ? Color.brandOrange.opacity(0.10) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)).overlay(alignment: .leading) { if cursor == tone.id { Capsule().fill(Color.brandOrange).frame(width: 3).padding(.vertical, 3) } }
     }
     private func toneActions(_ tone: Tone) -> some View {
         Group {
