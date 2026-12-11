@@ -18,16 +18,16 @@ struct ContentView: View {
         let _ = themeRaw
         return NavigationSplitView {
             List {
-                sidebarLink("Home", systemImage: "house", tint: .gray, tag: "home")
+                sidebarLink("Home", systemImage: "house", tint: .cyan, tag: "home")
                 sidebarHeading("Sound library")
-                sidebarLink("Tones", systemImage: "music.note.list", tint: .gray, tag: "shelf:livesets")
-                sidebarLink("Favorites", systemImage: "heart", tint: .gray, tag: "shelf:favorites")
-                sidebarLink("Workbench", systemImage: "checkmark.circle", tint: .gray, tag: "workbench")
+                sidebarLink("Tones", systemImage: "music.note.list", tint: .blue, tag: "shelf:livesets")
+                sidebarLink("Favorites", systemImage: "heart", tint: .pink, tag: "shelf:favorites")
+                sidebarLink("Workbench", systemImage: "checkmark.circle", tint: .brandOrange, tag: "workbench")
                 sidebarHeading("Amp")
-                sidebarLink("Connection", systemImage: "cable.connector", tint: connection.currentName == nil ? Color.gray : Color.brandOrange, tag: "amp:connect")
-                sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .gray, tag: "amp:setup")
+                sidebarLink("Connection", systemImage: "cable.connector", tint: connection.currentName == nil ? Color.teal : Color.green, tag: "amp:connect")
+                sidebarLink("Slots & FS-6", systemImage: "switch.2", tint: .purple, tag: "amp:setup")
                 sidebarHeading("App")
-                sidebarLink("Settings", systemImage: "gear", tint: .gray, tag: "settings")
+                sidebarLink("Settings", systemImage: "gear", tint: .indigo, tag: "settings")
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -104,7 +104,6 @@ struct ContentView: View {
     private func shelfView(_ shelf: String) -> some View { SoundShelfView(library: library, shelf: shelf, searchText: $searchText, showLiveset: { item in libraryRoute = .liveset(item.id); selection = "shelf:livesets" }, useInToneStudio: { prepareHandoff($0) }, connection: connection, loadTone: loadTone, saveToSlot: saveToSlot) }
     private func sidebarHeading(_ title: String) -> some View { Text(title).font(.callout.weight(.semibold)).foregroundStyle(.secondary).listRowSeparator(.hidden).accessibilityAddTraits(.isHeader) }
     private func sidebarLink(_ title: String, systemImage: String, tint: Color, tag: String) -> some View {
-        // Sidebar convention: icons stay neutral gray. Orange appears only for the 14% selection wash, the selected title, and the Connection status (gray when disconnected, orange when connected).
         let selected = selection == tag
         return Button { selection = tag } label: { Label { Text(title).font(.body).foregroundStyle(selected ? Color.brandOrange : Color.primary) } icon: { Image(systemName: systemImage).foregroundStyle(tint) } }.buttonStyle(.plain).listRowBackground(selected ? Color.brandOrange.opacity(0.14) : Color.clear).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
     }

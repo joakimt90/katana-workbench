@@ -11,8 +11,17 @@ struct TagGroup: Identifiable, Equatable {
 enum TagTaxonomy {
     static let maxTagsPerTone = 3
 
+    // The order follows a familiar signal chain: drive, space, modulation, then tone and pitch.
+    // It is presentation structure, not another filter taxonomy.
+    static let effectRows: [[ToneTag]] = [
+        [.distortion, .overdrive, .fuzz],
+        [.reverb, .delay],
+        [.chorus, .phaser, .flanger, .tremolo],
+        [.wah, .compressor, .octave],
+    ]
+
     static let groups: [TagGroup] = [
-        TagGroup(title: "Effects", tags: ToneTag.allCases),
+        TagGroup(title: "Effects", tags: effectRows.flatMap { $0 }),
     ]
 
     /// Heavy was the old broad gain tag; it maps to the closest effect replacement.

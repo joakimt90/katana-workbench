@@ -92,7 +92,7 @@ struct WorkbenchView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Workbench").font(.largeTitle.bold())
-            Text("Load → Listen → Confirm. Large buttons for use with guitar in hand.").font(.callout).foregroundStyle(.secondary)
+            Text("Load → Listen → Confirm. Keep each tone’s name and effects honest.").font(.callout).foregroundStyle(.secondary)
         }
     }
     private var progress: some View {
@@ -172,32 +172,38 @@ struct WorkbenchView: View {
         if let idx = editedTags.firstIndex(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) { editedTags.remove(at: idx) }
         else if !atMaxTags { editedTags.append(t) }
     }
+    private func effectTagButton(_ tag: ToneTag) -> some View {
+        let t = tag.rawValue
+        let isOn = editedTags.contains(t)
+        let isSuggested = !isOn && suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
+        let disabled = !isOn && atMaxTags
+        return Button { toggleTag(t) } label: {
+            VStack(spacing: 1) {
+                HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.callout.weight(.bold)) }; Text(t) }
+                    .font(.callout.weight(isOn ? .bold : .regular))
+                if isSuggested { Text("Suggested").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandOrange) }
+            }
+            .frame(minWidth: 104, maxWidth: 140, minHeight: 30)
+            .padding(.horizontal, 6)
+            .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
+                    .opacity(isSuggested ? 1 : 0)
+            )
+            .foregroundStyle(isOn ? Color.white : Color.primary)
+            .opacity(disabled ? 0.45 : 1)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(disabled).accessibilityLabel("Tag \(t), \(isOn ? "selected" : isSuggested ? "suggested" : "not selected")")
+    }
     private var tagRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { Text("EFFECTS — CHOOSE UP TO \(TagTaxonomy.maxTagsPerTone)").font(.caption.weight(.bold)).foregroundStyle(.secondary); Spacer(); if !editedTags.isEmpty { Button("Clear tags") { editedTags = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout) } }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 140), spacing: 6)], spacing: 6) {
-                ForEach(TagTaxonomy.allTags, id: \.self) { tag in
-                    let t = tag.rawValue
-                    let isOn = editedTags.contains(t)
-                    let isSuggested = !isOn && suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
-                    let disabled = !isOn && atMaxTags
-                    Button { toggleTag(t) } label: {
-                        VStack(spacing: 1) {
-                            HStack(spacing: 4) { if isOn { Image(systemName: "checkmark").font(.callout.weight(.bold)) }; Text(t) }
-                                .font(.callout.weight(isOn ? .bold : .regular))
-                            if isSuggested { Text("Suggested").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandOrange) }
-                        }
-                        .frame(maxWidth: .infinity).frame(minHeight: 32)
-                        .padding(.horizontal, 6)
-                        .background(isOn ? Color.brandOrange : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7).strokeBorder(Color.brandOrange, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
-                                .opacity(isSuggested ? 1 : 0)
-                        )
-                        .foregroundStyle(isOn ? Color.white : Color.primary)
-                        .opacity(disabled ? 0.45 : 1)
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(disabled).accessibilityLabel("Tag \(t), \(isOn ? "selected" : isSuggested ? "suggested" : "not selected")")
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(TagTaxonomy.effectRows.enumerated()), id: \.offset) { entry in
+                    HStack(spacing: 6) {
+                        ForEach(entry.element, id: \.self) { tag in effectTagButton(tag) }
+                        Spacer(minLength: 0)
+                    }
                 }
             }
             if atMaxTags { Text("Max \(TagTaxonomy.maxTagsPerTone) — remove one to add another.").font(.caption).foregroundStyle(Color.brandOrange) }

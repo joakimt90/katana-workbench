@@ -14,6 +14,16 @@ final class TagTaxonomyTests: XCTestCase {
         XCTAssertEqual(Set(all), Set(ToneTag.allCases), "taxonomy must cover every ToneTag case with no extras")
     }
 
+    func testEffectRowsFollowSignalChainOrder() {
+        XCTAssertEqual(TagTaxonomy.effectRows.map { $0.map(\.rawValue) }, [
+            ["Distortion", "Overdrive", "Fuzz"],
+            ["Reverb", "Delay"],
+            ["Chorus", "Phaser", "Flanger", "Tremolo"],
+            ["Wah", "Compressor", "Octave"],
+        ])
+        XCTAssertEqual(TagTaxonomy.effectRows.flatMap { $0 }, TagTaxonomy.allTags)
+    }
+
     func testFacetFilterOrWithinGroupAndAcrossGroups() {
         XCTAssertTrue(TagTaxonomy.matches(["Distortion"], selected: ["Distortion", "Fuzz"]))
         XCTAssertTrue(TagTaxonomy.matches(["Fuzz"], selected: ["Distortion", "Fuzz"]))
