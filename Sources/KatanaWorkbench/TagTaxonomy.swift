@@ -30,6 +30,25 @@ enum TagTaxonomy {
 
     static var allTags: [ToneTag] { groups.flatMap(\.tags) }
 
+    /// SF Symbols keep the effect language legible at a glance without making
+    /// the buttons depend on a second image asset catalog.
+    static func symbolName(for tag: ToneTag) -> String {
+        switch tag {
+        case .distortion: return "waveform"
+        case .overdrive: return "bolt.fill"
+        case .fuzz: return "flame.fill"
+        case .reverb: return "dot.radiowaves.left.and.right"
+        case .delay: return "clock.arrow.circlepath"
+        case .chorus: return "waveform.path.ecg"
+        case .phaser: return "circle.dotted"
+        case .flanger: return "wind"
+        case .tremolo: return "repeat"
+        case .wah: return "arrow.up.and.down"
+        case .compressor: return "arrow.left.and.right"
+        case .octave: return "music.note"
+        }
+    }
+
     /// Canonicalizes effects while preserving their ranked order.
     static func orderedEffects(_ values: [String]) -> [String] {
         var seen = Set<String>()

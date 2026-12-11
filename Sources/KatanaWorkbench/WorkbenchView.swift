@@ -210,6 +210,7 @@ struct WorkbenchView: View {
         let isSuggested = suggested.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
         return Button { assignEffect(t) } label: {
             HStack(spacing: 4) {
+                Image(systemName: TagTaxonomy.symbolName(for: tag)).imageScale(.medium).accessibilityHidden(true)
                 if primary { Text("P").font(.caption2.weight(.bold)) }
                 if secondary { Text("S").font(.caption2.weight(.bold)) }
                 Text(t).lineLimit(1)

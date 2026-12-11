@@ -298,7 +298,12 @@ struct LivesetLibraryView: View {
             ForEach(TagTaxonomy.allTags, id: \.self) { tag in
                 Button { setEffect(tag.rawValue, slot: slot, for: tone) } label: {
                     let selected = effects.indices.contains(slot) && effects[slot].caseInsensitiveCompare(tag.rawValue) == .orderedSame
-                    if selected { Label(tag.rawValue, systemImage: "checkmark") } else { Text(tag.rawValue) }
+                    HStack(spacing: 8) {
+                        Image(systemName: TagTaxonomy.symbolName(for: tag))
+                        Text(tag.rawValue)
+                        Spacer()
+                        if selected { Image(systemName: "checkmark") }
+                    }
                 }
             }
         } else {

@@ -24,6 +24,13 @@ final class TagTaxonomyTests: XCTestCase {
         XCTAssertEqual(TagTaxonomy.effectRows.flatMap { $0 }, TagTaxonomy.allTags)
     }
 
+    func testEveryEffectHasItsOwnIcon() {
+        let symbols = ToneTag.allCases.map(TagTaxonomy.symbolName(for:))
+        XCTAssertEqual(symbols.count, ToneTag.allCases.count)
+        XCTAssertEqual(Set(symbols).count, symbols.count, "effect icons must be distinct")
+        XCTAssertTrue(symbols.allSatisfy { !$0.isEmpty })
+    }
+
     func testFacetFilterOrWithinGroupAndAcrossGroups() {
         XCTAssertTrue(TagTaxonomy.matches(["Distortion"], selected: ["Distortion", "Fuzz"]))
         XCTAssertTrue(TagTaxonomy.matches(["Fuzz"], selected: ["Distortion", "Fuzz"]))
