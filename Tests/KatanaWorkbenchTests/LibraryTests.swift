@@ -533,10 +533,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(ToneTag.allCases.map(\.rawValue), ["Distortion", "Overdrive", "Fuzz", "Reverb", "Delay", "Chorus", "Phaser", "Flanger", "Tremolo", "Wah", "Compressor", "Octave"])
     }
 
+    func testPlaybackHistoryPromotesReplaysAndEvictsOldest() {
+        var history = PlaybackHistory()
+        for number in 0...100 { history.record(String(number)) }
+        history.record("12")
+        XCTAssertEqual(Array(history.ids.prefix(3)), ["12", "100", "99"])
+        XCTAssertEqual(Set(history.ids).count, 100)
+        XCTAssertEqual(history.ids.count, 100)
+        XCTAssertFalse(history.ids.contains("0"))
+    }
+
     func testReleaseTickerUsesSemanticVersion() {
-        XCTAssertEqual(Release.version, "1.4.9")
-        XCTAssertEqual(Release.ticker, "v1.4.9")
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.9")
+        XCTAssertEqual(Release.version, "1.5.0")
+        XCTAssertEqual(Release.ticker, "v1.5.0")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.5.0")
         XCTAssertNotNil(Release.version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")

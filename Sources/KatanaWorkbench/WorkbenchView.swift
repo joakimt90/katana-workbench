@@ -21,6 +21,7 @@ struct WorkbenchView: View {
     @State private var filter: Filter = .unverified
     @State private var searchText = ""
     @State private var selected: ToneReference?
+    @SceneStorage("workbenchLastTone") private var lastTone = ""
     @State private var editedName = ""
     @State private var editedEffects: [String] = []
     @State private var suggested: [String] = []
@@ -132,8 +133,16 @@ struct WorkbenchView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-        .onAppear { show(current, preserve: false) }
-        .onDisappear { rememberDraft(); autoLoad = false }
+        .onAppear {
+            let previous = allTones.first { recordKey(for: $0) == lastTone }
+            if let previous, !queue.contains(previous) { filter = .all }
+            show(previous ?? current, preserve: false)
+        }
+        .onDisappear {
+            if let selected { lastTone = recordKey(for: selected) }
+            rememberDraft()
+            autoLoad = false
+        }
         .onChange(of: queue) { _, _ in
             if selected != current { show(current) }
         }

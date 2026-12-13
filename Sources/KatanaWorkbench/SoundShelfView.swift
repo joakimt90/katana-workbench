@@ -1,6 +1,24 @@
 import SwiftUI
 import AppKit
 
+struct RankedEffects: View {
+    let effects: [String]
+
+    var body: some View {
+        if !effects.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(Array(effects.prefix(2).enumerated()), id: \.offset) { rank, name in
+                    let symbol = ToneTag(rawValue: name).map { TagTaxonomy.symbolName(for: $0) } ?? "waveform"
+                    Label("\(rank == 0 ? "P" : "S") · \(name)", systemImage: symbol)
+                        .font(.caption.weight(.medium)).lineLimit(1)
+                        .foregroundStyle(rank == 0 ? Color.brandOrange : Color.secondary)
+                        .accessibilityLabel("\(rank == 0 ? "Primary" : "Secondary") effect, \(name)")
+                }
+            }
+        }
+    }
+}
+
 struct SoundShelfView: View {
     @ObservedObject var library: LibraryStore
     @State private var toneToHide: FavoriteTone?
@@ -16,7 +34,7 @@ struct SoundShelfView: View {
         guard shelf == "favorites" else { return [] }
         return library.sortedTones().compactMap { reference -> FavoriteTone? in
             guard let item = library.source(for: reference), library.favoriteIDs.contains(item.toneID(at: reference.index)) else { return nil }
-            let matches = searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) || item.toneNames[reference.index].localizedCaseInsensitiveContains(searchText)
+            let matches = searchText.isEmpty || library.displayName(for: item).localizedCaseInsensitiveContains(searchText) || item.filename.localizedCaseInsensitiveContains(searchText) || item.toneNames[reference.index].localizedCaseInsensitiveContains(searchText) || library.toneDisplayName(for: item, index: reference.index).localizedCaseInsensitiveContains(searchText) || library.effects(for: item, index: reference.index).contains { $0.localizedCaseInsensitiveContains(searchText) }
             return matches ? FavoriteTone(item: item, index: reference.index) : nil
         }
     }
@@ -39,7 +57,7 @@ struct SoundShelfView: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find sounds or creators", text: $searchText).textFieldStyle(.plain).accessibilityLabel("Find sounds or creators")
+                TextField("Search tones, livesets and effects", text: $searchText).textFieldStyle(.plain).accessibilityLabel("Search tones, livesets and effects")
                 if !searchText.isEmpty { Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear search") }
             }
             .padding(9).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
@@ -70,8 +88,7 @@ struct SoundShelfView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) { Text(library.toneDisplayName(for: item, index: index)).font(.headline).lineLimit(1); if let origin = item.origin { OriginBadge(origin: origin, note: item.originNote(at: index)) } }
                 Text("\(library.displayName(for: item)) · Tone \(index + 1) of \(item.toneNames.count)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                let tags = library.tags(for: item, index: index)
-                if !tags.isEmpty { HStack(spacing: 4) { ForEach(Array(tags.prefix(3)), id: \.self) { t in Text(t).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 5).padding(.vertical, 1).background(Color.primary.opacity(0.06), in: Capsule()) } } }
+                RankedEffects(effects: library.effects(for: item, index: index))
             }
             Spacer()
             if !connection.checking && connection.loadedToneID == item.toneID(at: index) { Label("On amp", systemImage: "speaker.wave.2").font(.caption).foregroundStyle(Color.brandOrange) }

@@ -2,13 +2,20 @@ import SwiftUI
 import AppKit
 struct LivesetLibraryView: View {
     enum Route: Equatable { case liveset(String); case collection(UUID) }
-    private enum LibraryMode: String, CaseIterable, Identifiable { case livesets = "Tones"; case tones = "All tones"; var id: Self { self } }
+    private enum LibraryMode: String, CaseIterable, Identifiable { case livesets = "Livesets"; case tones = "All tones"; var id: Self { self } }
     private enum ToneLayout: String { case list, grid }
     private enum TagFilterMode: String, CaseIterable, Identifiable { case any = "Any effect"; case primary = "Primary effect"; var id: Self { self } }
-    private struct Tone: Identifiable { let item: ImportedLiveset; let index: Int; var name: String { item.toneNames[index] }; var id: String { item.toneID(at: index) }; var reference: ToneReference { ToneReference(livesetID: item.id, index: index) } }
+    private struct Tone: Identifiable { let item: ImportedLiveset; let index: Int; let name: String; var id: String { item.toneID(at: index) }; var reference: ToneReference { ToneReference(livesetID: item.id, index: index) } }
     private struct Editor: Identifiable { let id = UUID(); var collectionID: UUID?; var item: ImportedLiveset?; var name = ""; var tones: [ToneReference] = [] }
     @ObservedObject var library: LibraryStore
     @ObservedObject var connection: AmpConnection
+    let recentIDs: [String]
+    private enum Ordering: String, CaseIterable {
+        case category = "Category", name = "Name", added = "Recently added"
+        case played = "Recently played", favorites = "Favorites first"
+    }
+    @State private var ordering: Ordering = .category
+    @State private var reviewing = false
     @Binding var route: Route?
     let loadTone: (ImportedLiveset, Int) -> Void
     let prepareHandoff: (ImportedLiveset, String?) -> Void
@@ -22,7 +29,6 @@ struct LivesetLibraryView: View {
     @State private var tagSearch = ""
     @State private var sourceFilter: String?
     @AppStorage("allTonesLayout") private var layout: ToneLayout = .list
-    @State private var suggestionsBannerDismissed = false
     @State private var singlesExpanded = false
     @State private var editor: Editor?
     @State private var collectionToRemove: ToneCollection?
@@ -34,16 +40,31 @@ struct LivesetLibraryView: View {
     @State private var tonesToHide = Set<String>()
     @State private var confirmsHideFailed = false
     @FocusState private var searchFocused: Bool
-    private var allTones: [Tone] { library.sortedTones().compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } } }
+    private var allTones: [Tone] { library.sortedTones().compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index, name: library.toneDisplayName(for: $0, index: reference.index)) } } }
     private var failedToneIDs: Set<String> { guard let toneAuditReport else { return [] }; return ToneFileAudit.failedToneIDs(report: toneAuditReport, patch1Records: library.patch1AuditRecords, fullToneRecords: library.fullToneAuditRecords) }
     private var failedToneIDsToHide: Set<String> { failedToneIDs.subtracting(library.hiddenToneIDs).subtracting(library.shownFailedToneIDs) }
     private var tonesInAllTones: [Tone] { let excluded = failedToneIDs.subtracting(library.shownFailedToneIDs); return allTones.filter { !excluded.contains($0.id) } }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var groupedTones: [ToneCategory: [Tone]] { Dictionary(grouping: tonesInAllTones.filter(matchesTone)) { library.category(for: $0.item, index: $0.index) } }
+    private var results: [Tone] {
+        let filtered = tonesInAllTones.filter(matchesTone)
+        switch ordering {
+        case .category:
+            let groups = Dictionary(grouping: filtered) { library.category(for: $0.item, index: $0.index) }
+            return shownCategories.flatMap { groups[$0] ?? [] }
+        case .name: return filtered.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .added: return filtered.sorted { $0.item.importedAt > $1.item.importedAt }
+        case .favorites: return filtered.sorted { library.favoriteIDs.contains($0.id) && !library.favoriteIDs.contains($1.id) }
+        case .played:
+            let ranks = Dictionary(uniqueKeysWithValues: recentIDs.enumerated().map { ($0.element, $0.offset) })
+            return filtered.sorted { ranks[$0.id, default: Int.max] < ranks[$1.id, default: Int.max] }
+        }
+    }
     private var sourceLivesets: [ImportedLiveset] { let ids = Set(tonesInAllTones.filter { tone in categoryFilter == nil || library.category(for: tone.item, index: tone.index) == categoryFilter }.map(\.item.id)); return library.sortedLivesets().filter { ids.contains($0.id) } }
     private var shownCategories: [ToneCategory] { categoryFilter.map { [$0] } ?? ToneCategory.primaryCases + [.metal, .ambient] }
-    private var visibleToneCount: Int { shownCategories.reduce(0) { $0 + (groupedTones[$1]?.count ?? 0) } }
-    private var tonesNeedingClassificationReview: Int { allTones.filter { tone in !library.hasExplicitCategory(for: tone.item, index: tone.index) || library.suggestedCategories[tone.id] != nil }.count }
+    private var visibleToneCount: Int { results.count }
+    private var pending: [Tone] {
+        tonesInAllTones.filter { !library.hasExplicitCategory(for: $0.item, index: $0.index) || library.suggestedCategories[$0.id] != nil }
+    }
     var body: some View {
         ZStack(alignment: .topLeading) {
             landing.opacity(route == nil ? 1 : 0).allowsHitTesting(route == nil).accessibilityHidden(route != nil)
@@ -63,6 +84,7 @@ struct LivesetLibraryView: View {
         .onChange(of: library.fullToneAuditRecords) { _, _ in refreshToneAudit() }
         .sheet(item: $editor) { editor in EditLibraryEntry(draft: editor, allTones: allTones, sourceName: library.displayName(for:), save: { draft in if let item = draft.item { return library.rename(item, to: draft.name) }; return library.saveCollection(id: draft.collectionID ?? draft.id, name: draft.name, tones: draft.tones) }) }
         .sheet(isPresented: $showsManager) { LibraryManagementSheet(library: library) }
+        .sheet(isPresented: $reviewing) { categoryReview }
         .confirmationDialog("Hide “\(toneToHide?.name ?? "")” from the library?", isPresented: Binding(get: { toneToHide != nil }, set: { if !$0 { toneToHide = nil } }), titleVisibility: .visible) { Button("Hide tone", role: .destructive) { if let toneToHide { _ = library.setToneHidden(toneToHide.id, hidden: true) }; toneToHide = nil }; Button("Cancel", role: .cancel) { toneToHide = nil } } message: { Text("The original .tsl and app copy stay intact. Restore this tone from Manage library.") }
         .confirmationDialog("Hide “\(livesetToHide.map { library.displayName(for: $0) } ?? "")” from the library?", isPresented: Binding(get: { livesetToHide != nil }, set: { if !$0 { livesetToHide = nil } }), titleVisibility: .visible) { Button("Hide liveset", role: .destructive) { if let livesetToHide, library.setLivesetHidden(livesetToHide.id, hidden: true) { route = nil }; livesetToHide = nil }; Button("Cancel", role: .cancel) { livesetToHide = nil } } message: { Text("Its tones disappear from Workbench, but the original .tsl and app copy stay intact. Restore it from Manage library.") }
         .confirmationDialog("Hide \(tonesToHide.count) failed tone\(tonesToHide.count == 1 ? "" : "s") from the library?", isPresented: $confirmsHideFailed, titleVisibility: .visible) { Button("Hide failed tones", role: .destructive) { _ = library.setTonesHidden(tonesToHide, hidden: true); tonesToHide = [] }; Button("Cancel", role: .cancel) { tonesToHide = [] } } message: { Text("These tones will be hidden from Livesets, All tones, and Favorites. Original .tsl files and audit results stay intact. Restore them from Manage library.") }
@@ -104,9 +126,8 @@ struct LivesetLibraryView: View {
             Text("\(library.sortedLivesets().count) \(library.sortedLivesets().count == 1 ? "liveset" : "livesets")")
             Text("·").foregroundStyle(.tertiary)
             Text(mode == .tones ? ((!term.isEmpty || categoryFilter != nil || sourceFilter != nil || !tagFilters.isEmpty) ? "\(visibleToneCount) of \(toneCount(tonesInAllTones.count))" : toneCount(tonesInAllTones.count)) : toneCount(allTones.count))
-            if mode == .tones && tonesNeedingClassificationReview > 0 {
-                Text("·").foregroundStyle(.tertiary)
-                Label("\(tonesNeedingClassificationReview) to review", systemImage: "tag")
+            if mode == .tones && !pending.isEmpty {
+                Button("Review categories (\(pending.count))") { reviewing = true }.buttonStyle(.link)
             }
         }
         .font(.callout)
@@ -116,15 +137,14 @@ struct LivesetLibraryView: View {
     private var importMenu: some View { Menu("Import") { importMenuItems }.fixedSize().buttonStyle(.bordered).tint(.gray) }
     @ViewBuilder private var importMenuItems: some View { Button("Import from Tone_files") { library.importToneFolder() }; Button("Import downloads") { library.importDownloads() }; Button("Choose .tsl files…") { library.showImportPanel() } }
     private var allTonesView: some View {
-        let grouped = groupedTones; let categories = shownCategories; let count = categories.reduce(0) { $0 + (grouped[$1]?.count ?? 0) }
+        let rows = results
+        let count = rows.count
         return VStack(alignment: .leading, spacing: 8) {
             if !failedToneIDsToHide.isEmpty {
                 HStack(spacing: 10) { Label("\(failedToneIDsToHide.count) failed tone\(failedToneIDsToHide.count == 1 ? "" : "s") excluded from All tones", systemImage: "exclamationmark.triangle.fill").font(.callout.weight(.medium)); Spacer(minLength: 4); Button("Hide failed from library…") { tonesToHide = failedToneIDsToHide; confirmsHideFailed = true }.controlSize(.small).help("Hide failed tones from Livesets and Favorites too; restore them from Manage library") }.padding(9).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
-            if mode == .tones && tonesNeedingClassificationReview > 0 && !suggestionsBannerDismissed {
-                HStack(spacing: 8) { Label("\(tonesNeedingClassificationReview) category suggestions to review · use each tone’s category menu to accept or change", systemImage: "tag").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading); Button { suggestionsBannerDismissed = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.borderless).help("Hide suggestions until the next launch") }.padding(.horizontal, 9).padding(.vertical, 6).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-            }
             HStack(spacing: 8) {
+                Text("Category").font(.caption).foregroundStyle(.secondary)
                 ScrollView(.horizontal) { HStack(spacing: 5) { categoryPill("All", category: nil); ForEach(ToneCategory.primaryCases) { category in categoryPill(category.title, category: category) } }.padding(2) }.scrollIndicators(.hidden).frame(maxWidth: .infinity, alignment: .leading)
                 Button { showsTagPopover.toggle() } label: {
                     HStack(spacing: 4) { Image(systemName: "bolt.horizontal"); Text("Effects"); if !tagFilters.isEmpty { Text("\(tagFilters.count)").font(.caption2.weight(.bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Color.brandOrange, in: Capsule()).foregroundStyle(.white) } }
@@ -139,8 +159,10 @@ struct LivesetLibraryView: View {
             }
             HStack(spacing: 8) {
                 Menu { Button("All sources") { sourceFilter = nil }; if !sourceLivesets.isEmpty { Divider() }; ForEach(sourceLivesets) { item in Button(library.displayName(for: item)) { sourceFilter = item.id } } } label: { Label { Text(sourceFilter.flatMap { id in sourceLivesets.first(where: { $0.id == id }).map { library.displayName(for: $0) } } ?? "All sources").lineLimit(1).truncationMode(.middle).frame(maxWidth: 155, alignment: .leading) } icon: { Image(systemName: "books.vertical") } }.controlSize(.small).frame(width: 205, alignment: .leading).help("Filter tones by source liveset")
+                Picker("Sort", selection: $ordering) {
+                    ForEach(Ordering.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.frame(maxWidth: 205).onChange(of: ordering) { _, _ in cursor = nil }
                 Spacer(minLength: 0)
-                Text("Layout").font(.caption).foregroundStyle(.secondary)
                 Picker("Tone layout", selection: $layout) { Image(systemName: "list.bullet").accessibilityLabel("List").tag(ToneLayout.list); Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(ToneLayout.grid) }.pickerStyle(.segmented).labelsHidden().frame(width: 70)
             }
             if !tagFilters.isEmpty {
@@ -162,10 +184,74 @@ struct LivesetLibraryView: View {
             }
             if count == 0 { ContentUnavailableView("No matching tones", systemImage: "magnifyingglass", description: Text("Try a different category or search term.")) }
             else {
-                ScrollViewReader { proxy in ScrollView { LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) { ForEach(categories) { category in if let tones = grouped[category], !tones.isEmpty { Section { if layout == .grid { LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 8)], spacing: 8) { ForEach(tones) { tone in toneTile(tone, category: category) } }.padding(.bottom, 8) } else { ForEach(tones) { tone in toneRow(tone, showSource: true).id(tone.id) } } } header: { HStack(spacing: 8) { Capsule().fill(category.tint).frame(width: 3, height: 13).accessibilityHidden(true); Text(category.title).font(.headline); Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary); Spacer() }.padding(.vertical, 6).background(.regularMaterial).accessibilityAddTraits(.isHeader) } } } } }.onChange(of: cursor) { _, id in if let id { proxy.scrollTo(id) } } }.id(categoryFilter)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4, pinnedViews: [.sectionHeaders]) {
+                            if ordering == .category {
+                                let grouped = Dictionary(grouping: rows) { library.category(for: $0.item, index: $0.index) }
+                                ForEach(shownCategories) { category in
+                                    if let tones = grouped[category] {
+                                        Section { toneResults(tones) } header: {
+                                            HStack {
+                                                Capsule().fill(category.tint).frame(width: 3, height: 13)
+                                                Text(category.title).font(.headline)
+                                                Text(toneCount(tones.count)).font(.caption).foregroundStyle(.secondary)
+                                                Spacer()
+                                            }.padding(.vertical, 6).background(.regularMaterial).accessibilityAddTraits(.isHeader)
+                                        }
+                                    }
+                                }
+                            } else { toneResults(rows) }
+                        }
+                    }.onChange(of: cursor) { _, id in if let id { proxy.scrollTo(id) } }
+                }.id(ordering.rawValue + (categoryFilter?.rawValue ?? ""))
             }
         }
     }
+    @ViewBuilder private func toneResults(_ rows: [Tone]) -> some View {
+        if layout == .grid {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 8)], spacing: 8) {
+                ForEach(rows) { tone in toneTile(tone, category: library.category(for: tone.item, index: tone.index)) }
+            }
+        } else {
+            ForEach(rows) { tone in toneRow(tone, showSource: true).id(tone.id) }
+        }
+    }
+
+    private var categoryReview: some View {
+        let rows = pending
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Review categories").font(.title2.bold())
+                Spacer()
+                Text("\(rows.count) remaining")
+                Button("Done") { reviewing = false }.keyboardShortcut(.cancelAction)
+            }
+            Text("Choose a category for each tone. Changes save immediately and keep your effects.").foregroundStyle(.secondary)
+            if rows.isEmpty {
+                ContentUnavailableView("All categories reviewed", systemImage: "checkmark.circle")
+            } else {
+                List(rows) { tone in
+                    let suggested = library.suggestedCategories[tone.id] ?? library.category(for: tone.item, index: tone.index)
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(tone.name).font(.headline)
+                            Text(library.displayName(for: tone.item)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Use \(suggested.title)") { _ = library.setCategories([tone.reference: suggested]) }
+                        Menu("Choose…") {
+                            ForEach(ToneCategory.primaryCases) { category in
+                                Button(category.title) { _ = library.setCategories([tone.reference: category]) }
+                            }
+                        }.fixedSize()
+                    }.padding(.vertical, 5)
+                }
+            }
+            if let error = library.errorMessage { Text(error).foregroundStyle(.red) }
+        }.padding(20).frame(width: 620, height: 460)
+    }
+
     private func categoryPill(_ title: String, category: ToneCategory?) -> some View {
         // Pills stay neutral. The category palette (pinned by CategoryPaletteTests) lives only in the small section-header bars, not as a rainbow across the filter row.
         let selected = categoryFilter == category
@@ -331,22 +417,22 @@ struct LivesetLibraryView: View {
     }
     private func toneLabel(_ tone: Tone, showSource: Bool, inline: Bool = false, emphasizedTitle: Bool = false) -> some View {
         let defaultSource = library.displayName(for: tone.item); let filenameSource = (tone.item.filename as NSString).deletingPathExtension; let source = !term.isEmpty && !tone.name.localizedCaseInsensitiveContains(term) && tone.item.filename.localizedCaseInsensitiveContains(term) ? filenameSource : defaultSource; let showName = showSource && source != tone.name; let layout = inline ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-        return layout { Text(tone.name).font(emphasizedTitle ? .system(size: 15, weight: .semibold) : .body.weight(.medium)).lineLimit(1).layoutPriority(1); if let origin = tone.item.origin { OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index)) }; ForEach(Array(library.effects(for: tone.item, index: tone.index).enumerated()), id: \.offset) { position, effect in Text("\(position == 0 ? "P" : "S") · \(effect)").font(.caption2).foregroundStyle(position == 0 ? Color.brandOrange : .secondary).padding(.horizontal, 5).padding(.vertical, 1).background(position == 0 ? Color.brandOrange.opacity(0.12) : Color.primary.opacity(0.06), in: Capsule()) }; if showName { Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1) } }.help("\(tone.name)\nSource: \(defaultSource)\nFile: \(tone.item.filename)").accessibilityLabel("\(tone.name), from \(defaultSource)")
+        return layout { Text(tone.name).font(emphasizedTitle ? .system(size: 15, weight: .semibold) : .body.weight(.medium)).lineLimit(1).layoutPriority(1); if let origin = tone.item.origin { OriginBadge(origin: origin, note: tone.item.originNote(at: tone.index)) }; RankedEffects(effects: library.effects(for: tone.item, index: tone.index)); if showName { Text(source).font(.caption).foregroundStyle(.secondary).lineLimit(1) } }.help("\(tone.name)\nSource: \(defaultSource)\nFile: \(tone.item.filename)").accessibilityElement(children: .combine)
     }
-    private func tones(_ item: ImportedLiveset) -> [Tone] { item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { Tone(item: item, index: $0) } }
-    private func resolved(_ collection: ToneCollection) -> [Tone] { collection.tones.compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index) } } }
+    private func tones(_ item: ImportedLiveset) -> [Tone] { item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.map { Tone(item: item, index: $0, name: library.toneDisplayName(for: item, index: $0)) } }
+    private func resolved(_ collection: ToneCollection) -> [Tone] { collection.tones.compactMap { reference in library.source(for: reference).map { Tone(item: $0, index: reference.index, name: library.toneDisplayName(for: $0, index: reference.index)) } } }
     private func matchesNonTagFilters(_ tone: Tone) -> Bool {
         let category = library.category(for: tone.item, index: tone.index)
         let sourceMatches = sourceFilter == nil || tone.item.id == sourceFilter
         let termMatches = term.isEmpty || ([tone.name, tone.item.filename, library.displayName(for: tone.item), category.title, category.rawValue] + library.tags(for: tone.item, index: tone.index)).contains { $0.localizedCaseInsensitiveContains(term) }
-        return sourceMatches && termMatches
+        return sourceMatches && termMatches && (categoryFilter == nil || categoryFilter == category)
     }
     private func matchesTone(_ tone: Tone) -> Bool { matchesNonTagFilters(tone) && tagFilterMatches(tone) }
     private func toneCount(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
     private func refreshToneAudit() { toneAuditReport = ToneFileAudit.scan(livesets: library.livesets, failedImports: library.failedImports, bytesFor: { library.originalURL(for: $0).flatMap { try? Data(contentsOf: $0) } }, displayName: library.displayName(for:)) }
-    private var keyRows: [Tone] { switch route { case .liveset(let id): return library.sortedLivesets().first(where: { $0.id == id }).map { tones($0) } ?? []; case .collection(let id): return library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []; case nil: return layout == .list ? shownCategories.flatMap { groupedTones[$0] ?? [] } : [] } }
+    private var keyRows: [Tone] { switch route { case .liveset(let id): return library.sortedLivesets().first(where: { $0.id == id }).map { tones($0) } ?? []; case .collection(let id): return library.collections.first(where: { $0.id == id }).map { resolved($0) } ?? []; case nil: return layout == .list ? results : [] } }
     private func handleKey(_ event: NSEvent, scope: ToneKeys.Scope) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty, scope.arrows else { return false }
+        guard !reviewing, event.modifierFlags.intersection([.command, .option, .control]).isEmpty, scope.arrows else { return false }
         let rows = keyRows; let key = event.charactersIgnoringModifiers ?? ""
         if key == ToneKeys.down || key == ToneKeys.up { guard !rows.isEmpty else { return false }; cursor = ToneKeys.moved(current: cursor, over: rows.map(\.id), downward: key == ToneKeys.down); return true }
         guard scope.returnAndSpace, ToneKeys.action(for: key) != nil, let id = ToneKeys.target(current: cursor, over: rows.map(\.id)), let row = rows.first(where: { $0.id == id }) else { return false }

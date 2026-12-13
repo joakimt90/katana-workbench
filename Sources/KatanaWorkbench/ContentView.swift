@@ -1,7 +1,20 @@
 import SwiftUI
 import AppKit
 
+struct PlaybackHistory {
+    private(set) var ids: [String]
+
+    init(ids: [String] = []) { self.ids = ids }
+
+    mutating func record(_ id: String) {
+        ids.removeAll { $0 == id }
+        ids.insert(id, at: 0)
+        ids = Array(ids.prefix(100))
+    }
+}
+
 struct ContentView: View {
+    @State private var history = PlaybackHistory(ids: UserDefaults.standard.stringArray(forKey: "recentToneIDs") ?? [])
     @ObservedObject var library: LibraryStore
     var screenshotDemo = false
     @State private var workbenchDrafts: [ToneReference: WorkbenchDraft] = [:]
@@ -76,7 +89,7 @@ struct ContentView: View {
         } detail: {
             Group {
                 if selection == "home" {
-                    HomeView(library: library, connection: connection, goToLivesets: { selection = "shelf:livesets" }, goToFavorites: { selection = "shelf:favorites" }, goToConnection: { selection = "amp:connect" }, goToSlots: { selection = "amp:setup" }, goToWorkbench: { selection = "workbench" }, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" }, goToCollection: { id in libraryRoute = .collection(id); selection = "shelf:livesets" }, loadTone: loadTone)
+                    HomeView(library: library, connection: connection, recentIDs: screenshotDemo ? [] : history.ids, goToLivesets: { libraryRoute = nil; selection = "shelf:livesets" }, goToFavorites: { selection = "shelf:favorites" }, goToConnection: { selection = "amp:connect" }, goToSlots: { selection = "amp:setup" }, goToWorkbench: { selection = "workbench" }, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" }, goToCollection: { id in libraryRoute = .collection(id); selection = "shelf:livesets" }, loadTone: loadTone)
                 } else if selection == "workbench" {
                     WorkbenchView(library: library, connection: connection, loadTone: loadTone, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" }, drafts: $workbenchDrafts)
                 } else if selection == "settings" {
@@ -88,12 +101,17 @@ struct ContentView: View {
                 } else if selection == "shelf:favorites" {
                     shelfView("favorites")
                 } else {
-                    LivesetLibraryView(library: library, connection: connection, route: $libraryRoute, loadTone: loadTone, prepareHandoff: prepareHandoff, saveToSlot: saveToSlot)
+                    LivesetLibraryView(library: library, connection: connection, recentIDs: screenshotDemo ? [] : history.ids, route: $libraryRoute, loadTone: loadTone, prepareHandoff: prepareHandoff, saveToSlot: saveToSlot)
                 }
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .task { if !screenshotDemo { connection.startMonitoring(); library.autoImportProjectPresets() } }
+        .onChange(of: connection.loadedToneID) { _, id in
+            guard !screenshotDemo, let id else { return }
+            history.record(id)
+            UserDefaults.standard.set(history.ids, forKey: "recentToneIDs")
+        }
         .sheet(item: $handoff) { item in toneStudioHandoff(item) }
         .sheet(item: $slotRequest) { request in SlotSaveSheet(library: library, connection: connection, request: request, blocks: slotBlocks, save: { connection.saveToSlot($0, slot: $1) }) }
         .onChange(of: selection) { _, _ in searchText = "" }
