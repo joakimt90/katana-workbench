@@ -4,6 +4,7 @@ import AppKit
 struct ContentView: View {
     @ObservedObject var library: LibraryStore
     var screenshotDemo = false
+    @State private var workbenchDrafts: [ToneReference: WorkbenchDraft] = [:]
     @State private var selection: String? = "shelf:livesets"
     @State private var searchText = ""
     // Observes theme changes so every Color.brandOrange usage re-renders when Settings changes it.
@@ -77,7 +78,7 @@ struct ContentView: View {
                 if selection == "home" {
                     HomeView(library: library, connection: connection, goToLivesets: { selection = "shelf:livesets" }, goToFavorites: { selection = "shelf:favorites" }, goToConnection: { selection = "amp:connect" }, goToSlots: { selection = "amp:setup" }, goToWorkbench: { selection = "workbench" }, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" }, goToCollection: { id in libraryRoute = .collection(id); selection = "shelf:livesets" }, loadTone: loadTone)
                 } else if selection == "workbench" {
-                    WorkbenchView(library: library, connection: connection, loadTone: loadTone, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" })
+                    WorkbenchView(library: library, connection: connection, loadTone: loadTone, goToLiveset: { id in libraryRoute = .liveset(id); selection = "shelf:livesets" }, drafts: $workbenchDrafts)
                 } else if selection == "settings" {
                     SettingsView()
                 } else if selection == "amp:connect" {

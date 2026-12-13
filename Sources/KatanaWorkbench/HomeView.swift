@@ -12,6 +12,7 @@ struct HomeView: View {
     var goToCollection: (UUID) -> Void
     var loadTone: (ImportedLiveset, Int) -> Void
     private var livesetCount: Int { library.sortedLivesets().count }
+    private func toneLabel(_ count: Int) -> String { "\(count) \(count == 1 ? "tone" : "tones")" }
     private var toneCount: Int { library.sortedTones().count }
     private var favoriteToneCount: Int { library.sortedTones().filter { library.favoriteIDs.contains("tone:\($0.livesetID):\($0.index)") }.count }
     private var workbenchVerified: Int { library.sortedTones().filter { ref in guard let item = library.source(for: ref) else { return false }; return library.workbenchRecords[item.toneID(at: ref.index)]?.status == .verified }.count }
@@ -46,7 +47,7 @@ struct HomeView: View {
                 .accessibilityLabel("KatanaWorkbench logo")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Home").font(.largeTitle.bold())
-                Text("\(livesetCount) livesets · \(toneCount) tones · \(library.collections.count) collections").font(.callout).foregroundStyle(.secondary)
+                Text("\(livesetCount) livesets · \(toneLabel(toneCount)) · \(library.collections.count) collections").font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
         }
@@ -97,7 +98,7 @@ struct HomeView: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brandOrange).font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Workbench — \(workbenchVerified) / \(toneCount) verified").font(.callout.weight(.semibold)).lineLimit(1)
-                    Text(workbenchVerified >= toneCount && toneCount > 0 ? "All tones verified. Nice work." : "\(toneCount - workbenchVerified) left · \(workbenchNeedsWork) needs work · Load, check name + tags, Confirm & Next.").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(workbenchVerified >= toneCount && toneCount > 0 ? "All tones verified. Nice work." : "\(toneCount - workbenchVerified) left · \(workbenchNeedsWork) needs work · Load, check name and effects, Confirm & Next.").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Button("Continue →") { goToWorkbench() }.buttonStyle(.borderedProminent).tint(Color.brandOrange)
@@ -161,7 +162,7 @@ struct HomeView: View {
             sectionHeader(title: "Collections", actionTitle: "All tones →", action: goToLivesets)
             if topCollections.isEmpty { Text("No collections yet. Create one from Tones → New collection…").font(.callout).foregroundStyle(.secondary) } else {
                 ForEach(topCollections) { collection in
-                    Button { goToCollection(collection.id) } label: { HStack { Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 28, height: 28).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 7)); Text(collection.name).fontWeight(.medium); Spacer(); Text("\(collection.tones.filter { library.source(for: $0) != nil }.count) tones").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+                    Button { goToCollection(collection.id) } label: { HStack { Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 28, height: 28).background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 7)); Text(collection.name).fontWeight(.medium); Spacer(); Text(toneLabel(collection.tones.filter { library.source(for: $0) != nil }.count)).foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
                 }
             }
         }
@@ -171,7 +172,7 @@ struct HomeView: View {
             sectionHeader(title: "Recently added", actionTitle: "All tones →", action: goToLivesets)
             if recentLivesets.isEmpty { Text("Use Import to add .tsl files.").font(.callout).foregroundStyle(.secondary) } else {
                 ForEach(recentLivesets) { item in
-                    Button { goToLiveset(item.id) } label: { HStack { Image(systemName: "waveform").foregroundStyle(Color.brandOrange).frame(width: 28, height: 28).background(Color.brandOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: 7)); Text(library.displayName(for: item)).fontWeight(.medium).lineLimit(1); Spacer(); Text("\(item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.count) tones").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+                    Button { goToLiveset(item.id) } label: { HStack { Image(systemName: "waveform").foregroundStyle(Color.brandOrange).frame(width: 28, height: 28).background(Color.brandOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: 7)); Text(library.displayName(for: item)).fontWeight(.medium).lineLimit(1); Spacer(); Text(toneLabel(item.toneNames.indices.filter { !library.isHidden(item, index: $0) }.count)).foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
                 }
             }
         }

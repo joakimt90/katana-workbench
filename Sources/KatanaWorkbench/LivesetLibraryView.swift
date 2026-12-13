@@ -188,7 +188,7 @@ struct LivesetLibraryView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search tags...", text: $tagSearch).textFieldStyle(.plain).accessibilityLabel("Search tags")
+                TextField("Search effects...", text: $tagSearch).textFieldStyle(.plain).accessibilityLabel("Search effects")
                 if !tagSearch.isEmpty { Button { tagSearch = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Clear tag search") }
                 Spacer()
                 if !tagFilters.isEmpty { Button("Clear all") { tagFilters = [] }.buttonStyle(.plain).foregroundStyle(Color.brandOrange) }
@@ -278,7 +278,7 @@ struct LivesetLibraryView: View {
                 Divider()
                 Button("Save to amp slot…") { saveToSlot(tone.item, tone.index) }.disabled(connection.slotGate != .ready)
                 Button("Hide tone from library…", role: .destructive) { toneToHide = tone }
-            } label: { Label("Tone actions", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Tone actions for \(tone.name)").help("Change category, tags, or save to slot")
+            } label: { Label("Tone actions", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Tone actions for \(tone.name)").help("Change category, effects, or save to slot")
             Button { loadTone(tone.item, tone.index) } label: { Label("Load", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderedProminent).tint(connection.canLoad ? Color.brandOrange : Color.gray).opacity(connection.canLoad ? 1 : 0.55).disabled(!connection.canLoad).help(connection.currentName == nil ? "Connect amp to enable" : connection.checking ? "Amp is busy" : "Load \(tone.name) on the amp").accessibilityLabel("Load \(tone.name) on amp")
         }.controlSize(.small)
     }
@@ -364,7 +364,7 @@ struct LivesetLibraryView: View {
                     HStack { TextField("Find tones to add", text: $filter); Toggle("Selected only", isOn: $onlySelected) }
                     List(visibleTones) { tone in HStack { Toggle(isOn: Binding(get: { draft.tones.contains(tone.reference) }, set: { checked in if checked { draft.tones.append(tone.reference) } else { draft.tones.removeAll { $0 == tone.reference } } })) { VStack(alignment: .leading) { Text(tone.name); Text(sourceName(tone.item)).font(.caption).foregroundStyle(.secondary) } } } }
                 }
-                HStack { Button("Cancel") { dismiss() }; Spacer(); if draft.item == nil { Text("\(draft.tones.count) tones selected").font(.caption).foregroundStyle(.secondary) }; Button("Save") { if save(draft) { dismiss() } }.buttonStyle(.borderedProminent).tint(Color.brandOrange).disabled(draft.item == nil && draft.tones.isEmpty) }
+                HStack { Button("Cancel") { dismiss() }; Spacer(); if draft.item == nil { Text("\(draft.tones.count) \(draft.tones.count == 1 ? "tone" : "tones") selected").font(.caption).foregroundStyle(.secondary) }; Button("Save") { if save(draft) { dismiss() } }.buttonStyle(.borderedProminent).tint(Color.brandOrange).disabled(draft.item == nil && draft.tones.isEmpty) }
             }.padding(16).frame(width: 440, height: 520)
         }
         private var visibleTones: [Tone] { let term = filter.trimmingCharacters(in: .whitespacesAndNewlines); return allTones.filter { tone in if onlySelected && !draft.tones.contains(tone.reference) { return false }; if term.isEmpty { return true }; return tone.name.localizedCaseInsensitiveContains(term) || sourceName(tone.item).localizedCaseInsensitiveContains(term) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }

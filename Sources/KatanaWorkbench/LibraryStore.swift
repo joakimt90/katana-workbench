@@ -297,6 +297,41 @@ final class LibraryStore: ObservableObject {
         return workbenchRecords[item.toneID(at: reference.index)]
     }
     @discardableResult
+    func saveReview(_ record: WorkbenchRecord, for reference: ToneReference) -> Bool {
+        guard canWrite, let item = source(for: reference) else {
+            errorMessage = "Cannot save this tone. Check the library."
+            return false
+        }
+        if record.status == .needsWork && record.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            errorMessage = "Add a note before marking Needs work."
+            return false
+        }
+        let id = item.toneID(at: reference.index)
+        let effects = TagTaxonomy.orderedEffects(record.tagsAtVerification)
+        guard effects.count <= TagTaxonomy.maxEffectsPerTone || effects == TagTaxonomy.orderedEffects(toneTags[id] ?? []) else {
+            errorMessage = "Choose one primary effect and one optional secondary effect."
+            return false
+        }
+        var names = toneNameOverrides
+        var tags = toneTags
+        var records = workbenchRecords
+        names[id] = record.nameAtVerification == item.toneNames[reference.index] ? nil : record.nameAtVerification
+        tags[id] = effects
+        records[id] = record
+        do {
+            try saveIndex(livesets: livesets, favoriteIDs: favoriteIDs, sampleFiles: sampleFiles,
+                          tags: tags, toneNameOverrides: names, workbenchRecords: records)
+            toneNameOverrides = names
+            toneTags = tags
+            workbenchRecords = records
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Could not save review: \(error.localizedDescription)"
+            return false
+        }
+    }
+
     func setWorkbenchRecord(_ record: WorkbenchRecord, for reference: ToneReference) -> Bool {
         guard let item = source(for: reference) else { return false }
         guard canWrite else { errorMessage = "The library could not be read. Changes were not saved."; return false }

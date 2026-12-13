@@ -12,7 +12,7 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Theme colour").font(.headline)
-                    Text("Changes the accent everywhere orange is used — sidebar selection, primary buttons, the connected dot, progress, and tag chips. Destructive actions stay red. Saved immediately, survives restart.")
+                    Text("Changes the accent everywhere orange is used — sidebar selection, primary buttons, the connected dot, progress, and effect buttons. Destructive actions stay red. Saved immediately, survives restart.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
                         ForEach(AppThemeColor.allCases) { theme in
@@ -35,7 +35,7 @@ struct SettingsView: View {
                 .padding(14).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Workbench").font(.headline)
-                    Text("Workbench saves name + tags only when you press Confirm & Next, Needs work, or Skip. Nothing is auto-saved while you type. The .tsl file is never rewritten — your rename is stored as an override in library.json.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Workbench saves names and effects only when you press Confirm & Next, Needs work, or Skip. Drafts stay available while this window is open. The .tsl file is never rewritten — your rename is stored as an override in library.json.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             }

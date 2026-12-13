@@ -1,12 +1,23 @@
 import SwiftUI
 
+struct WorkbenchDraft: Equatable {
+    var name: String
+    var effects: [String]
+    var note: String
+    var checks: Set<String>
+}
+
 struct WorkbenchView: View {
     @ObservedObject var library: LibraryStore
     @ObservedObject var connection: AmpConnection
     var loadTone: (ImportedLiveset, Int) -> Void
     var goToLiveset: (String) -> Void
+    @Binding var drafts: [ToneReference: WorkbenchDraft]
+    @State private var baseline: WorkbenchDraft?
+    @AppStorage("workbenchChecksExpanded") private var checksExpanded = true
+    @State private var autoLoad = false
     enum Filter: String, CaseIterable { case all = "All"; case unverified = "Unverified"; case verified = "Verified"; case needsWork = "Needs work"; case skipped = "Skipped" }
-    static let checks: [(id: String, label: String)] = [("loads", "Loads without error"), ("sounds", "Sounds as expected"), ("volume", "Volume balanced vs last tone"), ("name", "Name matches sound"), ("tags", "Tags look right")]
+    static let checks: [(id: String, label: String)] = [("loads", "Loads without error"), ("sounds", "Sounds as expected"), ("volume", "Volume matches last"), ("name", "Name matches sound"), ("tags", "Effects look right")]
     @State private var filter: Filter = .unverified
     @State private var searchText = ""
     @State private var selected: ToneReference?
@@ -17,7 +28,6 @@ struct WorkbenchView: View {
     @State private var passedChecks: Set<String> = []
     @State private var effectSlot: EffectSlot = .primary
     @State private var saveNotice: String?
-    @State private var hasLoadedEditing = false
     @State private var isEditingName = false
     @FocusState private var nameFocused: Bool
     @FocusState private var noteFocused: Bool
@@ -41,62 +51,95 @@ struct WorkbenchView: View {
     private var upNext: [ToneReference] { guard let cur = current, let idx = queue.firstIndex(of: cur) else { return Array(queue.prefix(4)) }; return Array(queue.dropFirst(idx + 1).prefix(4)) }
     private var justDone: [ToneReference] { allTones.filter { status(of: $0) == .verified }.sorted { (a, b) in (library.workbenchRecords[recordKey(for: a)]?.updatedAt ?? .distantPast) > (library.workbenchRecords[recordKey(for: b)]?.updatedAt ?? .distantPast) }.prefix(3).map { $0 } }
     private func recordKey(for ref: ToneReference) -> String { guard let item = library.source(for: ref) else { return "tone:\(ref.livesetID):\(ref.index)" }; return item.toneID(at: ref.index) }
-    private func loadEditing(for ref: ToneReference) {
-        guard let item = library.source(for: ref) else { return }
-        editedName = library.toneDisplayName(for: item, index: ref.index)
+    private var draft: WorkbenchDraft {
+        WorkbenchDraft(name: editedName, effects: editedEffects, note: note, checks: passedChecks)
+    }
+
+    private func rememberDraft() {
+        guard let selected, let baseline else { return }
+        drafts[selected] = draft == baseline ? nil : draft
+    }
+
+    private func show(_ ref: ToneReference?, preserve: Bool = true) {
+        if preserve { rememberDraft() }
+        selected = ref
+        baseline = nil
+        isEditingName = false
+        guard let ref, let item = library.source(for: ref) else { return }
         let stored = library.effects(for: item, index: ref.index)
         suggested = library.suggestedTags(for: item, index: ref.index)
-        // No saved effects yet → pre-select ranked suggestions. Saved effects win.
-        editedEffects = stored.isEmpty ? Array(suggested.prefix(TagTaxonomy.maxEffectsPerTone)) : stored
+        let record = library.workbenchRecord(for: ref)
+        let initial = WorkbenchDraft(
+            name: library.toneDisplayName(for: item, index: ref.index),
+            effects: stored.isEmpty && record == nil ? Array(suggested.prefix(TagTaxonomy.maxEffectsPerTone)) : stored,
+            note: record?.note ?? "", checks: Set(record?.passedChecks ?? [])
+        )
+        baseline = initial
+        let value = drafts[ref] ?? initial
+        editedName = value.name
+        editedEffects = value.effects
+        note = value.note
+        passedChecks = value.checks
         effectSlot = editedEffects.isEmpty ? .primary : .secondary
-        isEditingName = false
-        if let rec = library.workbenchRecord(for: ref) { note = rec.note; passedChecks = Set(rec.passedChecks) } else { note = ""; passedChecks = [] }
     }
+
     private func saveCurrent(status: WorkbenchRecord.Status) {
         guard let ref = current, let item = library.source(for: ref) else { return }
         let oldIndexInQueue = queue.firstIndex(of: ref) ?? 0
         let finalName = editedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.toneNames[ref.index] : editedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nameOK = library.setToneName(finalName, for: ref)
         if status == .needsWork && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             saveNotice = "Add a short note before marking Needs work."
             noteFocused = true
             return
         }
-        let effectsOK = library.setEffects(editedEffects, for: ref)
         let record = WorkbenchRecord(status: status, updatedAt: Date(), note: note.trimmingCharacters(in: .whitespacesAndNewlines), passedChecks: Array(passedChecks).sorted(), nameAtVerification: finalName, tagsAtVerification: editedEffects)
-        let recordOK = library.setWorkbenchRecord(record, for: ref)
-        guard nameOK && effectsOK && recordOK else { return }
-        saveNotice = status == .verified ? "Verified and saved — moving to the next tone." : status == .needsWork ? "Needs work saved." : "Skipped and saved."
-        let nextQueue = queue
-        if nextQueue.isEmpty { selected = nil }
-        else if let savedIndex = nextQueue.firstIndex(of: ref) {
-            let nextIndex = min(savedIndex + 1, nextQueue.count - 1)
-            selected = nextQueue[nextIndex]; loadEditing(for: nextQueue[nextIndex])
+        guard library.saveReview(record, for: ref) else { return }
+        drafts[ref] = nil
+        saveNotice = status == .verified ? "Verified and saved." : status == .needsWork ? "Needs work saved." : "Skipped and saved."
+        let remaining = queue
+        let index = remaining.firstIndex(of: ref).map { $0 + 1 } ?? oldIndexInQueue
+        let next = remaining.indices.contains(index) ? remaining[index] : nil
+        show(next ?? remaining.last, preserve: false)
+        if autoLoad, status == .verified, connection.canLoad, let next, next != ref,
+           let source = library.source(for: next) {
+            loadTone(source, next.index)
         }
-        else if oldIndexInQueue < nextQueue.count { selected = nextQueue[oldIndexInQueue]; loadEditing(for: nextQueue[oldIndexInQueue]) }
-        else { selected = nextQueue.last; if let l = nextQueue.last { loadEditing(for: l) } }
     }
     private func selectTone(_ ref: ToneReference) {
         if !queue.contains(ref) { filter = .all; searchText = "" }
-        selected = ref; loadEditing(for: ref)
+        show(ref)
     }
-    private func goPrevious() { guard let cur = current, let idx = queue.firstIndex(of: cur), idx > 0 else { return }; let prev = queue[idx - 1]; selected = prev; loadEditing(for: prev) }
+    private func goPrevious() { guard let cur = current, let idx = queue.firstIndex(of: cur), idx > 0 else { return }; let prev = queue[idx - 1]; show(prev) }
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Group { header }
-                Group { progress }
-                Group { filterRow }
-                Group {
-                    if queue.isEmpty { emptyState } else if let ref = current, let item = currentItem { HStack(alignment: .top, spacing: 16) { Group { currentCard(ref: ref, item: item) }; Group { sideLists } } }
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    progress
+                    filterRow
+                    if queue.isEmpty {
+                        emptyState
+                    } else if let ref = current, let item = currentItem {
+                        let wide = geometry.size.width >= 880
+                        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                        layout {
+                            currentCard(ref: ref, item: item)
+                            sideLists.frame(width: wide ? 260 : nil, alignment: .topLeading)
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .onAppear { if !hasLoadedEditing { hasLoadedEditing = true; let first = allTones.first { status(of: $0) == nil } ?? queue.first ?? allTones.first; selected = first; if let f = first { loadEditing(for: f) } } }
-        .onChange(of: selected) { _, new in if let n = new { loadEditing(for: n) } }
-        .onChange(of: searchText) { _, _ in if let s = selected, !queue.contains(s) { selected = queue.first; if let f = queue.first { loadEditing(for: f) } } }
-        .onChange(of: filter) { _, _ in if let s = selected, !queue.contains(s) { selected = queue.first; if let f = queue.first { loadEditing(for: f) } } }
+        .onAppear { show(current, preserve: false) }
+        .onDisappear { rememberDraft(); autoLoad = false }
+        .onChange(of: queue) { _, _ in
+            if selected != current { show(current) }
+        }
+        .onChange(of: connection.currentName) { _, name in
+            if name == nil { autoLoad = false }
+        }
     }
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -116,9 +159,9 @@ struct WorkbenchView: View {
             ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 6) {
                     ForEach(Filter.allCases, id: \.self) { f in
-                        Button { filter = f; if let first = queue.first { selected = first; loadEditing(for: first) } } label: {
+                        Button { filter = f; show(queue.first) } label: {
                             HStack(spacing: 4) { Text(f.rawValue).fixedSize(); Text("(\(count(for: f)))").fixedSize().foregroundStyle(filter == f ? Color.white.opacity(0.8) : Color.secondary) }.font(.body.weight(filter == f ? .semibold : .regular)).lineLimit(1).padding(.horizontal, 14).padding(.vertical, 10).background(filter == f ? Color.brandOrange : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(filter == f ? Color.white : Color.primary).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("\(f.rawValue), \(count(for: f)) tones").accessibilityAddTraits(filter == f ? [.isButton, .isSelected] : [.isButton])
+                        }.buttonStyle(.plain).accessibilityLabel("\(f.rawValue), \(count(for: f)) \(count(for: f) == 1 ? "tone" : "tones")").accessibilityAddTraits(filter == f ? [.isButton, .isSelected] : [.isButton])
                     }
                 }
             }
@@ -128,7 +171,7 @@ struct WorkbenchView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(verifiedCount == allTones.count && !allTones.isEmpty ? "WorkbenchDone" : "EmptyState").resizable().scaledToFit().frame(width: 210, height: 140).accessibilityHidden(true)
-            Text(filter == .unverified ? "All caught up — every tone is verified, needs work, or skipped." : "Nothing in this filter.").font(.headline)
+            Text(!searchText.isEmpty ? "No matching tones." : filter == .unverified ? "All caught up — every tone is verified, needs work, or skipped." : "Nothing in this filter.").font(.headline)
             if filter != .all { Button("Show all →") { filter = .all }.buttonStyle(.plain).foregroundStyle(Color.brandOrange) }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
     }
@@ -149,7 +192,11 @@ struct WorkbenchView: View {
                 statusBadge(for: ref)
                 Text("Tone \(ref.index + 1) of \(item.toneNames.count) · #\((currentOverallIndex ?? 0) + 1) of \(allTones.count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear verification") { _ = library.clearWorkbenchRecord(for: ref); loadEditing(for: ref) }.buttonStyle(.plain).foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: true, vertical: false)
+                if status(of: ref) != nil {
+                    Button("Clear verification") {
+                        if library.clearWorkbenchRecord(for: ref) { show(ref) }
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                }
                 Button("Open liveset →") { goToLiveset(item.id) }.buttonStyle(.plain).foregroundStyle(Color.brandOrange).font(.caption).fixedSize(horizontal: true, vertical: false)
             }
             Text("Liveset: \(library.displayName(for: item))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -159,8 +206,7 @@ struct WorkbenchView: View {
     private func heroRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("NOW WORKING ON").font(.callout.weight(.bold)).foregroundStyle(.secondary)
-                Group {
+                HStack(spacing: 10) {
                     if isEditingName {
                         HStack(spacing: 8) {
                             TextField("Tone name", text: $editedName).textFieldStyle(.roundedBorder).font(.title.weight(.bold)).focused($nameFocused).onSubmit { isEditingName = false }
@@ -169,25 +215,32 @@ struct WorkbenchView: View {
                     } else {
                         Button { isEditingName = true; nameFocused = true } label: { HStack(spacing: 8) { Text(editedName.isEmpty ? item.toneNames[ref.index] : editedName).font(.largeTitle.bold()).lineLimit(1).multilineTextAlignment(.leading); Image(systemName: "pencil").font(.title3).foregroundStyle(.secondary) }.contentShape(Rectangle()) }.buttonStyle(.plain).help("Click to edit tone name")
                     }
+                    ToneFavoriteButton(library: library, item: item, index: ref.index)
                 }
                 if editedName != item.toneNames[ref.index] && !editedName.isEmpty { Text("File says: \(item.toneNames[ref.index]) — rename only changes what the app shows.").font(.callout).foregroundStyle(.secondary) }
                 else { Text("Click the name to rename. File keeps the original.").font(.callout).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button("Confirm & Next →") { saveCurrent(status: .verified) }.buttonStyle(.borderedProminent).tint(Color.brandOrange).font(.body.weight(.bold)).lineLimit(1).fixedSize(horizontal: true, vertical: false).frame(minHeight: 50).padding(.horizontal, 10).keyboardShortcut(.return, modifiers: .command).help("Saves name + tags, marks verified, shows next tone (⌘⏎)")
+            Toggle("Auto-load next", isOn: $autoLoad)
+                .toggleStyle(.switch).disabled(connection.currentName == nil)
+                .help("After confirming, load the next tone on the amp. Resets when you leave Workbench or disconnect.")
         }
     }
     private func loadRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if connection.canLoad {
-                Button { loadTone(item, ref.index) } label: { Label("Load this tone on amp", systemImage: "speaker.wave.2.fill") }.buttonStyle(.borderedProminent).tint(Color.brandOrange).controlSize(.regular).help("Load this tone on the connected amp")
+            if connection.currentName != nil {
+                Button { loadTone(item, ref.index) } label: {
+                    Label("Load on amp", systemImage: "speaker.wave.2.fill")
+                        .font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.borderedProminent).tint(Color.brandOrange).disabled(!connection.canLoad)
+                if let now = connection.currentName {
+                    Text(connection.loadedToneID == item.toneID(at: ref.index) ? "Playing this tone" : "On amp: \(now)")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             } else {
-                HStack(spacing: 8) { Image(systemName: "cable.connector.slash").foregroundStyle(.secondary); Text("Connect amp to load this tone").font(.body.weight(.semibold)); Spacer(); Text("You can still edit the name and effects.").font(.callout).foregroundStyle(.secondary) }
-                    .padding(.horizontal, 14).frame(minHeight: 48).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                Label("Connect the amp to play. You can edit the name and effects offline.", systemImage: "cable.connector.slash")
+                    .foregroundStyle(.secondary)
             }
-            if let now = connection.currentName {
-                Text(now == library.toneDisplayName(for: item, index: ref.index) ? "Now playing this tone ✓ — play it, then Confirm." : "Now playing: \(now)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            } else { Text("Amp not connected — you can still fix name + tags, then Load later.").font(.body).foregroundStyle(.secondary) }
         }
     }
     private func assignEffect(_ effect: String) {
@@ -196,6 +249,7 @@ struct WorkbenchView: View {
         case .primary:
             if editedEffects.first?.caseInsensitiveCompare(canonical) == .orderedSame { editedEffects.removeFirst() }
             else { editedEffects = [canonical] + editedEffects.filter { $0.caseInsensitiveCompare(canonical) != .orderedSame }.prefix(1) }
+            if editedEffects.count == 1 { effectSlot = .secondary }
         case .secondary:
             if editedEffects.dropFirst().first?.caseInsensitiveCompare(canonical) == .orderedSame { if editedEffects.count > 1 { editedEffects.removeLast() } }
             else if editedEffects.first?.caseInsensitiveCompare(canonical) != .orderedSame {
@@ -239,52 +293,87 @@ struct WorkbenchView: View {
             Text("EFFECTS — PRIMARY + OPTIONAL SECONDARY").font(.callout.weight(.bold)).foregroundStyle(.secondary)
                 Spacer()
                 Text("\(editedEffects.count) / \(TagTaxonomy.maxEffectsPerTone)").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                if !editedEffects.isEmpty { Button("Clear") { editedEffects = [] }.buttonStyle(.plain).foregroundStyle(.secondary).font(.body) }
+                if !editedEffects.isEmpty { Button("Clear") { editedEffects = []; effectSlot = .primary }.buttonStyle(.plain).foregroundStyle(.secondary).font(.body) }
             }
             HStack(spacing: 6) {
                 effectSlotPill(.primary)
-                effectSlotPill(.secondary)
-                Text("Select a slot, then choose an effect.").font(.callout).foregroundStyle(.secondary)
+                Button { editedEffects.swapAt(0, 1) } label: {
+                    Label("Swap effects", systemImage: "arrow.left.arrow.right").labelStyle(.iconOnly).frame(width: 32, height: 32)
+                }.disabled(editedEffects.count != 2).help("Swap primary and secondary effects")
+                effectSlotPill(.secondary).disabled(editedEffects.isEmpty)
                 Spacer(minLength: 0)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 6)], spacing: 5) {
-                ForEach(TagTaxonomy.allTags, id: \.self) { tag in effectTagButton(tag) }
+            ViewThatFits(in: .horizontal) {
+                effectGrid(6)
+                effectGrid(4)
+                effectGrid(3)
+                effectGrid(2)
             }
             if !suggested.isEmpty { Text("Suggested from the tone name or legacy category: \(suggested.joined(separator: ", ")).").font(.callout).foregroundStyle(.secondary) }
         }
     }
+    private func effectGrid(_ count: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 138), spacing: 6), count: count), spacing: 6) {
+            ForEach(TagTaxonomy.allTags, id: \.self) { tag in effectTagButton(tag) }
+        }.frame(minWidth: CGFloat(count * 144 - 6))
+    }
     private var checksRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("QUICK CHECK — OPTIONAL").font(.callout.weight(.bold)).foregroundStyle(.secondary); Spacer(); Text("\(passedChecks.count)/\(Self.checks.count)").font(.callout.weight(.semibold)).foregroundStyle(.secondary) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8)], spacing: 8) {
-                ForEach(Self.checks, id: \.id) { check in
-                    let isOn = passedChecks.contains(check.id)
-                    Button { if isOn { passedChecks.remove(check.id) } else { passedChecks.insert(check.id) } } label: { HStack(spacing: 6) { Image(systemName: isOn ? "checkmark.square.fill" : "square").font(.body); Text(check.label).lineLimit(1) }.font(.body).padding(.horizontal, 14).frame(minHeight: 50).background(isOn ? Color.green.opacity(0.16) : Color.primary.opacity(0.06), in: Capsule()).foregroundStyle(Color.primary).contentShape(Rectangle()) }.buttonStyle(.plain)
-                }
+        DisclosureGroup(isExpanded: $checksExpanded) {
+            ViewThatFits(in: .horizontal) {
+                checkGrid(5)
+                checkGrid(3)
+                checkGrid(2)
             }
-            Text("Checks are a reminder, not a gate. Confirm works even if you skip them.").font(.callout).foregroundStyle(.secondary)
+        } label: {
+            Text("Quick check · Optional  \(passedChecks.count)/5").font(.headline)
         }
     }
+
+    private func checkGrid(_ count: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: count)) {
+            ForEach(Self.checks, id: \.id) { check in
+                let on = passedChecks.contains(check.id)
+                Button {
+                    if on { passedChecks.remove(check.id) } else { passedChecks.insert(check.id) }
+                } label: {
+                    Label(check.label, systemImage: on ? "checkmark.square.fill" : "square")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Color.green.opacity(0.16) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityValue(on ? "Checked" : "Unchecked")
+            }
+        }.frame(minWidth: CGFloat(count * 152))
+    }
+
     private func decideRow(ref: ToneReference, item: ImportedLiveset) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Note — e.g. Too boomy on bridge pickup, revisit with less bass", text: $note).textFieldStyle(.roundedBorder).font(.body).focused($noteFocused).accessibilityLabel("Tone note")
-            HStack(spacing: 10) {
-                Button("← Previous") { goPrevious() }.buttonStyle(.bordered).font(.body.weight(.semibold)).frame(minHeight: 46).disabled(queue.firstIndex(of: ref) == 0).keyboardShortcut(.leftArrow, modifiers: .command)
-                Button("Skip for later") { saveCurrent(status: .skipped) }.buttonStyle(.bordered).font(.body.weight(.semibold)).frame(minHeight: 46).keyboardShortcut("k", modifiers: .command)
-                Button("Needs work") { saveCurrent(status: .needsWork) }.buttonStyle(.bordered).tint(.orange).font(.body.weight(.semibold)).frame(minHeight: 46)
-                Spacer()
-                if hasUnsavedChanges { Label("Unsaved changes", systemImage: "pencil.circle").font(.caption.weight(.semibold)).foregroundStyle(Color.orange) } else { Text("Changes save when you Confirm, Needs work, or Skip.").font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: 220, alignment: .trailing) }
+            TextField("Note (required for Needs work)", text: $note)
+                .textFieldStyle(.roundedBorder).controlSize(.large).focused($noteFocused).accessibilityLabel("Tone note")
+            if hasUnsavedChanges {
+                HStack {
+                    Label("Unsaved draft", systemImage: "pencil.circle").foregroundStyle(.orange)
+                    Button("Discard draft") { drafts[ref] = nil; show(ref, preserve: false) }
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack { reviewButtons(ref) }.fixedSize(horizontal: true, vertical: false)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) { reviewButtons(ref) }
             }
         }
     }
-    private var hasUnsavedChanges: Bool {
-        guard let ref = current, let item = library.source(for: ref) else { return false }
-        let storedRecord = library.workbenchRecord(for: ref)
-        return editedName.trimmingCharacters(in: .whitespacesAndNewlines) != library.toneDisplayName(for: item, index: ref.index)
-            || editedEffects != library.effects(for: item, index: ref.index)
-            || note.trimmingCharacters(in: .whitespacesAndNewlines) != (storedRecord?.note ?? "")
-            || passedChecks != Set(storedRecord?.passedChecks ?? [])
+
+    @ViewBuilder private func reviewButtons(_ ref: ToneReference) -> some View {
+        Button { goPrevious() } label: { Text("← Previous").frame(minWidth: 80, minHeight: 34) }
+            .disabled(queue.first == ref).keyboardShortcut(.leftArrow, modifiers: .command)
+        Button { saveCurrent(status: .skipped) } label: { Text("Skip for later").frame(minWidth: 88, minHeight: 34) }
+            .keyboardShortcut("k", modifiers: .command)
+        Button { saveCurrent(status: .needsWork) } label: { Text("Needs work").frame(minWidth: 88, minHeight: 34) }
+        Button { saveCurrent(status: .verified) } label: {
+            Text("Confirm & Next →").font(.title3.bold()).frame(minWidth: 156, minHeight: 40)
+        }.buttonStyle(.borderedProminent).tint(Color.brandOrange).keyboardShortcut(.return, modifiers: .command)
+            .disabled(autoLoad && connection.checking).help("Save name and effects, verify and advance (⌘⏎)")
     }
+    private var hasUnsavedChanges: Bool { baseline != nil && draft != baseline }
     private func statusBadge(for ref: ToneReference) -> some View {
         let st = status(of: ref)
         let (label, color): (String, Color) = { switch st { case .verified: return ("Verified", Color.green); case .needsWork: return ("Needs work", Color.orange); case .skipped: return ("Skipped", Color.gray); case nil: return ("Unverified", Color.brandOrange) } }()
@@ -296,7 +385,15 @@ struct WorkbenchView: View {
                 Text("Up next").font(.headline)
                 Text("Same order as the main list — liveset by liveset.").font(.caption).foregroundStyle(.secondary)
                 if upNext.isEmpty { Text("No more in this filter.").font(.callout).foregroundStyle(.secondary) }
-                ForEach(Array(upNext.enumerated()), id: \.offset) { i, ref in if let item = library.source(for: ref) { Button { selectTone(ref) } label: { HStack(spacing: 6) { Text("\(i + 1).").font(.caption).foregroundStyle(.secondary); VStack(alignment: .leading, spacing: 1) { Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Text("\(library.displayName(for: item)) · Tone \(ref.index + 1) of \(item.toneNames.count)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); statusDot(for: ref) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
+                ForEach(Array(upNext.enumerated()), id: \.offset) { i, ref in if let item = library.source(for: ref) { Button { selectTone(ref) } label: { HStack(spacing: 6) { Text("\(i + 1).").font(.caption).foregroundStyle(.secondary); VStack(alignment: .leading, spacing: 1) { HStack {
+                            Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1)
+                            if library.favoriteIDs.contains(item.toneID(at: ref.index)) {
+                                Image(systemName: "heart.fill").foregroundStyle(Color.brandOrange).accessibilityLabel("Favorite")
+                            }
+                        }
+                        let effects = library.effects(for: item, index: ref.index)
+                        if !effects.isEmpty { Text(effects.prefix(2).joined(separator: " · ")).font(.callout).lineLimit(1) }
+                        Text("\(library.displayName(for: item)) · Tone \(ref.index + 1) of \(item.toneNames.count)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); statusDot(for: ref) }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Just verified").font(.headline)
@@ -304,7 +401,7 @@ struct WorkbenchView: View {
                 ForEach(justDone, id: \.self) { ref in if let item = library.source(for: ref) { Button { selectTone(ref) } label: { HStack { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green); Text(library.toneDisplayName(for: item, index: ref.index)).lineLimit(1); Spacer() }.padding(10).contentShape(Rectangle()) }.buttonStyle(.plain).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8)) } }
             }
             Text("Tip: ⌘⏎ confirms. Click the tone name to rename.").font(.caption).foregroundStyle(.secondary)
-        }.frame(width: 260, alignment: .topLeading)
+        }
     }
     private func statusDot(for ref: ToneReference) -> some View { let st = status(of: ref); let c: Color = { switch st { case .verified: return .green; case .needsWork: return .orange; case .skipped: return .gray; case nil: return .brandOrange } }(); return Circle().fill(c).frame(width: 7, height: 7) }
 }

@@ -118,6 +118,34 @@ final class LibraryTests: XCTestCase {
     }
 
     @MainActor
+    func testReviewValidatesBeforeSavingAndReopensTogether() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Original.tsl")
+        let bytes = Data(#"{"device":"KATANA MkII","data":[[{"paramSet":{"UserPatch%PatchName":["41"]}},{"paramSet":{"UserPatch%PatchName":["42"]}}]]}"#.utf8)
+        try bytes.write(to: source)
+        let destination = folder.appendingPathComponent("library")
+        let store = LibraryStore(folder: destination)
+        store.importFiles([source])
+        let item = try XCTUnwrap(store.livesets.first)
+        let ref = ToneReference(livesetID: item.id, index: 0)
+        var review = WorkbenchRecord(status: .needsWork, updatedAt: Date(), note: "  ", passedChecks: [],
+                                     nameAtVerification: "Renamed", tagsAtVerification: ["Delay", "Fuzz"])
+        XCTAssertFalse(store.saveReview(review, for: ref))
+        let unchanged = LibraryStore(folder: destination)
+        XCTAssertEqual(unchanged.toneDisplayName(for: item, index: 0), item.toneNames[0])
+        XCTAssertNil(unchanged.workbenchRecord(for: ref))
+        review.note = "Check level"
+        XCTAssertTrue(store.saveReview(review, for: ref))
+        let reopened = LibraryStore(folder: destination)
+        XCTAssertEqual(reopened.toneDisplayName(for: item, index: 0), "Renamed")
+        XCTAssertEqual(reopened.effects(for: item, index: 0), ["Delay", "Fuzz"])
+        XCTAssertEqual(reopened.workbenchRecord(for: ref)?.note, review.note)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+    }
+
+    @MainActor
     func testHiddenTonesAndLivesetsSurviveRescanAndCanBeRestored() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -506,9 +534,9 @@ final class LibraryTests: XCTestCase {
     }
 
     func testReleaseTickerUsesSemanticVersion() {
-        XCTAssertEqual(Release.version, "1.4.7")
-        XCTAssertEqual(Release.ticker, "v1.4.7")
-        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.7")
+        XCTAssertEqual(Release.version, "1.4.9")
+        XCTAssertEqual(Release.ticker, "v1.4.9")
+        XCTAssertEqual(Release.windowTitle, "KatanaWorkbench v1.4.9")
         XCTAssertNotNil(Release.version.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression))
         XCTAssertEqual(LibraryStore.deviceTitle("gen3"), "Gen 3")
         XCTAssertEqual(LibraryStore.deviceTitle("waza-air"), "WAZA-AIR")
