@@ -1,6 +1,6 @@
 # Katana Workbench brand assets
 
-Both PNGs were supplied by Joakim on 6 December 2026 and moved from `/Users/joakimthomter/Downloads/` into this folder.
+Source PNGs for the app's brand art.
 
 - `katanaworkbench_logo.png` — original dark application icon source, retained for rollback.
 - `katanaworkbench_logo2.png` — in-app brand art source for a restrained sidebar treatment, pending the UI proposal gate.

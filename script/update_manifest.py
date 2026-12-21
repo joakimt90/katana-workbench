@@ -67,7 +67,7 @@ def main():
     have = {e.get("source") for e in manifest}
     added = []
     for filename in NEW_FILES:
-        source = f"/Users/joakimthomter/Downloads/{filename}"
+        source = str(pathlib.Path.home() / "Downloads" / filename)
         if source in have:
             print(f"skip (already in manifest): {filename}")
             continue
